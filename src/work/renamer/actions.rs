@@ -112,27 +112,35 @@ impl Desk {
         let link=self.lib.shared.clone().unwrap();
         self.work.rename.editing=None;
         let wait = self.retire_previews(w,cx);
-        self.run_job("내부 파일명 변경",w,cx,
+        let sources = files.iter().map(|(_, file)| file.path.clone()).collect::<Vec<_>>();
+        self.work.rename.result = None;
+        self.run_reported_job("내부 파일명 변경", w, cx,
             move |p| {
                 wait(&p)?;
                 crate::telemetry::Activity::start(crate::telemetry::Feature::Renamer,None)
                     .result(engine::run(files,&opts,legacy_cbr,&link,&profile::root(),&p),p.stopped())
             },
-            |s,mut result,w,cx|{
-                let queue=&mut s.work.queues[1];
-                let changed=!result.changed.is_empty();
-                for (i,file) in result.changed.drain(..) {queue.files[i]=file;}
-                queue.revision += 1;
-                queue.detail=UniformListScrollHandle::new();
-                s.reset_other_tasks(Tab::Renamer, cx);
-                s.work.rename.inside=false;
-                if changed {
-                    s.files.completed=Some(result.map.clone());
-                    s.rescan(w,cx);
-                }
-                s.work.rename.result=Some(result);
-                s.work_sound();
-                s.pop(Menu::ArchiveDone,w,cx);
+            move |s, result, cancelled, w, cx| {
+                let report = match result {
+                    Ok(mut saved) => {
+                        if !saved.changed.is_empty() {
+                            let queue = &mut s.work.queues[1];
+                            for (i, file) in saved.changed.drain(..) { queue.files[i] = file; }
+                            queue.revision += 1;
+                            queue.detail = UniformListScrollHandle::new();
+                            s.reset_other_tasks(Tab::Renamer, cx);
+                            s.files.completed = Some(saved.map.clone());
+                            s.rescan(w, cx);
+                        }
+                        s.work.rename.inside = false;
+                        s.rename_report(saved)
+                    }
+                    Err(error) => crate::work::results::Report::archive_failure(
+                        "내부 파일명 변경 결과", &sources, error, cancelled),
+                };
+                if !report.cancelled && !report.entries.is_empty() { s.work_sound(); }
+                s.work.rename.result = Some(report);
+                s.pop(Menu::ArchiveDone, w, cx);
             });
     }
 }

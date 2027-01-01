@@ -1,5 +1,6 @@
 //! A job owns the window lock until the worker has returned, including after cancellation.
 use super::*;
+use crate::import::Identity;
 use std::sync::Mutex;
 
 mod rail;
@@ -33,9 +34,17 @@ enum Scan {
     Metadata,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct LibraryMove {
+    name: Arc<str>,
+    count: usize,
+    copied: usize,
+}
+
 #[derive(Default,Clone,PartialEq,Eq)]
 struct Notice {
     scan:Option<Scan>,
+    movement: Option<LibraryMove>,
     archive_index: Option<usize>,
     mode: rail::Mode,
     phase:String,
@@ -49,10 +58,32 @@ struct Notice {
 
 impl Notice {
     fn fraction(&self)->Option<f32>{
-        (self.total > 0 && self.scan != Some(Scan::Indexing))
-            .then(||self.done.min(self.total) as f32/self.total as f32)
+        if let Some(target) = &self.movement {
+            let part = self.done.min(self.total) as f32 / self.total.max(1) as f32;
+            return Some(match self.phase.as_str() {
+                "변경 전 확인" => 0.08 + 0.04 * part,
+                "다른 디스크로 복사" | "복사 내용 확인" => {
+                    // Each cross-volume file is written and read back before the paths change.
+                    let verified = if self.phase == "복사 내용 확인" { 1. } else { 0. };
+                    let files = target.copied as f32 + (verified + part) * 0.5;
+                    0.12 + 0.13 * (files / target.count.max(1) as f32).min(1.)
+                }
+                "연결된 기록 확인" | "기존 이름 보관" => 0.25,
+                "새 경로 적용" => 0.25 + 0.45 * part,
+                "이력 및 서재 저장" => 0.78,
+                "목록 갱신 중..." => 0.94,
+                _ => 0.02,
+            });
+        }
+        (self.total > 0 && self.scan != Some(Scan::Indexing)).then(|| {
+            let fraction = self.done.min(self.total) as f32 / self.total as f32;
+            // Finishing the last archive still leaves file installation and the catalog commit.
+            if self.archive_index.is_some() { fraction.min(0.99) } else { fraction }
+        })
     }
 }
+
+type RestoredArchives = HashMap<PathBuf, (Identity, Identity)>;
 
 #[derive(Clone,Default)]
 pub(crate) struct Progress {
@@ -60,6 +91,7 @@ pub(crate) struct Progress {
     cancelled:Arc<AtomicBool>,
     feed:Option<Arc<Mutex<rail::Rail>>>,
     start:Option<Instant>,
+    restored: Arc<Mutex<RestoredArchives>>,
 }
 
 impl Progress {
@@ -80,7 +112,21 @@ impl Progress {
     // A cover save can finish the current file even after the user stops
     // the batch. Only its preview belongs to the parent progress feed.
     pub(in crate::work) fn file_progress(&self)->Self{
-        Self{feed:self.feed.clone(),start:self.start,..Default::default()}
+        Self{feed:self.feed.clone(),start:self.start,restored:self.restored.clone(),..Default::default()}
+    }
+
+    pub(crate) fn restored_archive(&self, path: &Path, before: &Identity, after: Identity) {
+        self.restored.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_owned(), (before.clone(), after));
+    }
+
+    fn update_restored_archives(&self, queues: &mut [Queue]) {
+        let restored = std::mem::take(&mut *self.restored.lock().unwrap_or_else(|e| e.into_inner()));
+        if restored.is_empty() { return; }
+        for file in queues.iter_mut().flat_map(|q| &mut q.files) {
+            if let Some((before, after)) = restored.get(&file.path) && &file.stamp == before {
+                file.stamp = after.clone();
+            }
+        }
     }
 
     fn snapshot(&self)->Notice{self.notice.lock().unwrap_or_else(|e|e.into_inner()).clone()}
@@ -123,11 +169,39 @@ impl Progress {
         self.report(None, phase, current, done, total);
     }
 
+    pub(crate) fn library_move(&self, name: String, count: usize) {
+        let mut state = self.notice.lock().unwrap_or_else(|e| e.into_inner());
+        state.movement = Some(LibraryMove { name: name.into(), count, copied: 0 });
+    }
+
+    pub(crate) fn move_preview(&self, book: &Path, cached: Option<&Path>) {
+        if self.feed.is_none() || self.stopped() { return; }
+        let image = cached.and_then(|path| {
+            use std::io::Read;
+            let meta = path.symlink_metadata().ok()?;
+            if !meta.is_file() || meta.len() > rail::BYTE_LIMIT as u64 { return None; }
+            let mut bytes = Vec::with_capacity(meta.len() as usize);
+            std::fs::File::open(path).ok()?.take(rail::BYTE_LIMIT as u64 + 1).read_to_end(&mut bytes).ok()?;
+            Some(bytes)
+        });
+        self.preview(book, image);
+    }
+
+    pub(crate) fn move_copy(&self, copied: usize) {
+        let mut state = self.notice.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(target) = &mut state.movement {
+            target.copied = copied;
+            state.phase = "다른 디스크로 복사".into();
+            state.done = 0;
+        }
+    }
+
     // A parallel batch can finish a different archive from the one it started last.
     // Keep the input position separate from the completed count on the meter.
     pub(crate) fn archive_file(&self, current: &str, index: usize, total: usize, completed: bool) {
         let mut state = self.notice.lock().unwrap_or_else(|e| e.into_inner());
         if state.archive_index.is_none() {
+            state.phase.clear();
             state.done = 0;
         }
         state.archive_index = Some(index + 1);
@@ -135,6 +209,12 @@ impl Progress {
         state.current.extend(current.chars().take(256));
         state.done += usize::from(completed);
         state.total = total;
+    }
+
+    pub(super) fn archive_saving(&self) {
+        let mut state = self.notice.lock().unwrap_or_else(|e| e.into_inner());
+        state.phase = "저장 중…".into();
+        state.current.clear();
     }
 
     fn report(&self, scan: Option<Scan>, phase: &str, current: &str, done: usize, total: usize) {
@@ -269,15 +349,36 @@ impl Desk {
                 if progress.stopped() { return Ok(None); }
                 choice
             })
-        }, move |desk, path, w, cx| {
+        }, Self::on_success(move |desk, path, w, cx| {
             if let Some(path) = path { done(desk, path, w, cx); }
-        });
+        }));
     }
 
     fn start_job<T:Send+'static>(&mut self,kind:view::Kind,w:&mut Window,cx:&mut Context<Self>,cancellable:bool,
         operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
-        self.drive_job(kind, w, cx, cancellable, move |signal, cx| {
+        self.drive_job(kind, w, cx, cancellable, Self::worker(operation), Self::on_success(done));
+    }
+
+    pub(super) fn run_reported_job<T: Send + 'static>(&mut self, title: &'static str, w: &mut Window, cx: &mut Context<Self>,
+        operation: impl FnOnce(Progress) -> anyhow::Result<T> + Send + 'static,
+        done: impl FnOnce(&mut Desk, anyhow::Result<T>, bool, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        self.drive_job(view::Kind::Files(title), w, cx, true, Self::worker(operation), done);
+    }
+
+    fn on_success<T>(done: impl FnOnce(&mut Desk, T, &mut Window, &mut Context<Self>))
+        -> impl FnOnce(&mut Desk, anyhow::Result<T>, bool, &mut Window, &mut Context<Self>) {
+        move |desk, result, cancelled, w, cx| match result {
+            Ok(value) => done(desk, value, w, cx),
+            Err(_) if cancelled => desk.message("작업을 중단했습니다.", cx),
+            Err(err) => desk.message(err.to_string(), cx),
+        }
+    }
+
+    fn worker<T: Send + 'static>(operation: impl FnOnce(Progress) -> anyhow::Result<T> + Send + 'static)
+        -> impl FnOnce(Progress, &mut Context<Self>) -> gpui::Task<anyhow::Result<T>> {
+        move |signal, cx| {
             let language=crate::interface::current();
             cx.background_spawn(async move {
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(||crate::interface::with_language(language,||operation(signal))))
@@ -286,13 +387,13 @@ impl Desk {
                         Err(anyhow::anyhow!("작업을 완료하지 못했습니다. 파일 상태를 확인하세요."))
                     })
             })
-        }, done);
+        }
     }
 
     // Native save panels await the platform response without occupying a worker thread.
     fn drive_job<T: Send + 'static>(&mut self, kind: view::Kind, w: &mut Window, cx: &mut Context<Self>, cancellable: bool,
         begin: impl FnOnce(Progress, &mut Context<Self>) -> gpui::Task<anyhow::Result<T>>,
-        done: impl FnOnce(&mut Desk, T, &mut Window, &mut Context<Self>) + 'static,
+        done: impl FnOnce(&mut Desk, anyhow::Result<T>, bool, &mut Window, &mut Context<Self>) + 'static,
     ) {
         if self.exit.draining() || self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {
             self.message("진행 중인 작업이 끝난 뒤 다시 시도하세요.",cx);
@@ -321,15 +422,12 @@ impl Desk {
             let _=view.update_in(cx,|s,w,cx|{
                 let Some(mut job)=s.work.job.take_if(|j|Arc::ptr_eq(&marker,&j.signal.cancelled)) else{return;};
                 let cancelled=job.signal.stopped();
+                job.signal.update_restored_archives(&mut s.work.queues);
                 job.panel.update(cx,|p,cx|p.close(w,cx));
                 let previous=job.previous.take();
                 let tab=job.tab;
                 drop(job);
-                match result {
-                    Ok(value)=>done(s,value,w,cx),
-                    Err(_) if cancelled=>s.message("작업을 중단했습니다.",cx),
-                    Err(err)=>s.message(err.to_string(),cx),
-                }
+                done(s, result, cancelled, w, cx);
                 if let Some(next)=&mut s.work.job {
                     next.previous=previous;
                     next.tab=tab;
@@ -396,6 +494,13 @@ mod tests {
         p.archive_file("a.zip", 0, 3, true);
         let next = p.snapshot();
         assert_eq!((next.current.as_str(), next.archive_index, next.done), ("a.zip", Some(1), 2));
+        p.archive_file("c.zip", 2, 3, true);
+        assert_eq!(p.snapshot().fraction(), Some(0.99));
+        p.archive_saving();
+        p.mark("저장 위치 확인", "c.cbz", 0, 3);
+        let saving = p.snapshot();
+        assert!(saving.current.is_empty());
+        assert_eq!((saving.phase.as_str(), saving.fraction()), ("저장 중…", Some(0.99)));
         p.cancel();
         assert!(p.stopped() && !p.finish());
     }

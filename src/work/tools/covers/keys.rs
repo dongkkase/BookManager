@@ -123,7 +123,13 @@ impl Desk {
                     "enter" if t.queue_button.is_some_and(|(r, col)| col == 0 && matches!(t.groups.rows.get(r), Some(Row::File(_)))) => {}
                     "space" | "enter" if !e.is_held && let Some((r, col)) = t.queue_button => self.art_row_command(r, col, false, w, cx),
                     "up" | "down" | "home" | "end" if t.queue_button.is_none() => {
-                        if let Some(i) = t.groups.adjacent(q.active, key) { self.tool_select_file(i, false, w, cx); }
+                        if let Some(i) = t.groups.adjacent(q.active, key) {
+                            if q.active != Some(i) || t.group_selected {
+                                self.tool_select_file(i, false, w, cx);
+                            } else {
+                                self.work.tools.covers.groups.reveal(q, i, false);
+                            }
+                        }
                     }
                     "left" | "right" => {
                         let dx = px(if key == "left" { 40. } else { -40. });

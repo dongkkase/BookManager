@@ -5,10 +5,77 @@ use std::time::Instant;
 
 const ROW: f32 = 35.;
 
+// A closed HTML select changes the value immediately. Repeating a single
+// letter cycles through matches, while a longer prefix starts at the current row.
+#[derive(Clone, Default)]
+pub(crate) struct SelectSearch {
+    last: Option<(WeakFocusHandle, Instant)>,
+    prefix: String,
+}
+
+pub(crate) struct SelectPrefix {
+    text: String,
+    cycle: bool,
+}
+
+impl SelectPrefix {
+    pub(crate) fn find<S: AsRef<str>>(&self, len: usize, selected: Option<usize>, label: impl Fn(usize) -> S) -> Option<usize> {
+        let start = selected.map_or(0, |i| i + usize::from(self.cycle));
+        (0..len).map(|n| (start + n) % len)
+            .find(|&i| label(i).as_ref().trim_start().to_lowercase().starts_with(&self.text))
+    }
+}
+
+impl SelectSearch {
+    pub(crate) fn typed(&mut self, e: &KeyDownEvent, w: &Window, cx: &App) -> Option<SelectPrefix> {
+        let mods = e.keystroke.modifiers;
+        let key = e.keystroke.key_char.as_deref().unwrap_or(&e.keystroke.key);
+        if e.prefer_character_input || mods.control || mods.platform || mods.alt
+            || key.chars().count() != 1 || key.trim().is_empty() {
+            self.last = None;
+            return None;
+        }
+        let focus = w.focused(cx)?;
+        let now = Instant::now();
+        if self.last.as_ref().is_none_or(|(field, at)| field != &focus || now.duration_since(*at).as_secs() >= 1) {
+            self.prefix.clear();
+        }
+        self.last = Some((focus.downgrade(), now));
+        let key = key.to_lowercase();
+        if self.prefix != key { self.prefix.push_str(&key); }
+        Some(SelectPrefix { text: self.prefix.clone(), cycle: self.prefix == key })
+    }
+}
+
 enum MenuRows {
     Fixed { last: usize },
     Workspace { headings: Vec<(usize, &'static str)> },
     Document { limit: Pixels },
+}
+
+impl SelectionHighlight {
+    pub(crate) fn option_colors(&self, c: Colors, hover: f32) -> (u32, u32) {
+        let ink = mix(c.ink, c.accent, hover.max(self.amount));
+        let background = mix(mix(c.card, c.hover, hover), c.tint, self.amount);
+        (ink, background)
+    }
+}
+
+// Long font lists and chapter ranges only keep transitions for mounted rows.
+#[derive(Default)]
+pub(crate) struct SelectEffects(std::collections::HashMap<usize, (Visibility, SelectionHighlight)>);
+
+impl SelectEffects {
+    pub(crate) fn retain(&mut self, visible: std::ops::Range<usize>) {
+        self.0.retain(|i, _| visible.contains(i));
+    }
+
+    pub(crate) fn colors(&mut self, i: usize, current: bool, over: bool, c: Colors, reduced: bool, w: &Window) -> (u32, u32) {
+        let (hover, cursor) = self.0.entry(i).or_default();
+        let hover = hover.ease_out(over, 300., reduced, w);
+        cursor.update(current, reduced, w);
+        cursor.option_colors(c, hover)
+    }
 }
 
 pub(crate) struct SelectPopup<F> {
@@ -28,6 +95,7 @@ pub(crate) struct SelectPopup<F> {
     last_key: Instant,
     pub scroll: ScrollHandle,
     revealed: Option<usize>,
+    effects: SelectEffects,
 }
 
 fn reveal(top: f32, row: f32, offset: f32, height: f32) -> f32 {
@@ -112,6 +180,7 @@ impl<F> SelectPopup<F> {
             field, anchor, cursor, viewport, labels, last, width, rows, editor, face, headings,
             motion: MenuMotion::new(now, !cx.global::<crate::settings::Motion>().reduced(cx)),
             prefix: String::new(), last_key: now, scroll: ScrollHandle::new(), revealed: None,
+            effects: Default::default(),
         }
     }
 
@@ -126,6 +195,10 @@ impl<F> SelectPopup<F> {
 
     pub(crate) fn anchored(&self, bounds: Option<Bounds<Pixels>>, w: &Window) -> bool {
         bounds == Some(self.anchor) && self.viewport == crate::titlebar::viewport(w)
+    }
+
+    pub(crate) fn contains(&self, p: Point<Pixels>, w: &Window) -> bool {
+        !self.motion.closing && self.layout(w).0.contains(&(p - point(px(0.), crate::titlebar::height(w))))
     }
 
     fn layout(&self, w: &Window) -> (Bounds<Pixels>, bool) {
@@ -219,6 +292,8 @@ impl<F> SelectPopup<F> {
             let end = self.rows.partition_point(|row| row.start < offset + height);
             (start, (end + 2).min(self.rows.len()))
         } else { (0, self.labels.len()) };
+        self.effects.retain(start..end);
+        let pointer = w.mouse_position() - point(px(0.), crate::titlebar::height(w));
         if start > 0 { rows = rows.child(div().flex_none().h(px(self.rows[start].start - 5.))); }
         for (i, label) in self.labels.iter().enumerate().take(end).skip(start) {
             if let Some((_, text)) = self.headings.iter().find(|(index, _)| *index == i) {
@@ -231,14 +306,15 @@ impl<F> SelectPopup<F> {
             let enabled = i <= self.last;
             let range = &self.rows[i];
             let row_height = px(range.end - range.start);
-            let top = rect.top() + px(1. + range.start - offset) + crate::titlebar::height(w);
+            let top = rect.top() + px(1. + range.start - offset);
             let bounds = Bounds::new(point(rect.left() + px(6.), top), size(rect.size.width - px(12. + gutter), row_height));
             // Keyboard input hides GPUI's usual hover highlight. Keep the
             // option under the mouse distinct from cursor and check mark.
-            let hover = enabled && (self.editor || w.last_input_was_keyboard()) && bounds.contains(&w.mouse_position());
+            let over = enabled && rect.contains(&pointer) && bounds.contains(&pointer);
+            let (ink, background) = self.effects.colors(i, current, over, c, reduced, w);
             let caption = if self.editor {
                 let width = (rect.size.width - px(56. + gutter)).max(px(1.));
-                let face = Lettering { ink: if current || hover { c.accent } else { c.ink }, ..self.face };
+                let face = Lettering { ink, ..self.face };
                 let lines = face.normal_lines(label, width, None, w);
                 shaped_paragraph(lines, width.into(), leading(face.size, 1.4))
             } else {
@@ -247,15 +323,15 @@ impl<F> SelectPopup<F> {
                     .line_height(px(self.face.size * 1.4)).child(label.clone())
             };
             let item = row().w_full().flex_none().h(row_height).px(px(10.)).gap(px(10.)).rounded(px(6.))
-                .text_color(rgb(if current || hover { c.accent } else { c.ink }))
-                .when(current || hover, |n| n.bg(rgb(if current { c.tint } else { c.hover })))
+                .text_color(rgb(ink)).bg(rgb(background))
                 .child(center().size(px(14.)).flex_none().when(i == selected, |n| n.child(icon("Check", 14., c.accent))))
                 .child(caption);
             if self.motion.closing || !enabled {
                 rows = rows.child(item.when(!enabled, |n| n.opacity(0.5)));
             } else {
                 rows = rows.child(item.id(("select-option", i)).cursor_pointer()
-                    .when(!current, |n| n.hover(move |n| n.bg(rgb(c.hover)).text_color(rgb(c.accent))))
+                    .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+                    .on_hover(cx.listener(|_, _: &bool, _, cx| cx.notify()))
                     .on_click(cx.listener(move |s, _, w, cx| {
                         choose(s, i, w, cx);
                         cx.stop_propagation();

@@ -60,19 +60,23 @@ impl Desk {
         } else { origin = origin.child(badge); }
         let language = language(get(&hit.fields,"language"));
         if !language.is_empty() { origin = origin.child(line(language.to_owned(),12.,480.,c.muted)); }
-        let color = if v.assist.translated { c.accent } else { c.ink };
+        let key = shell::BarButton::Context(Menu::MetaSearch, "translate-selection", 0);
+        let translating = matches!(v.assist.running, Some(api::ai::Task::Translate(_)));
+        let enabled = !translating && !v.detail_pending;
+        let over = if v.assist.translated { 1. } else if enabled { self.bar_hover.amount(key) } else { 0. };
+        let color = mix(c.ink, c.accent, over);
         let caption = if v.assist.translated { "원문" } else { "번역" };
         let face = Lettering::workspace_at_size(button_size(), 560., color);
-        let measure = |text| f32::from(face.shape(interface::tr(text), w).width);
-        let width = measure("번역 중...").max(measure(caption)) + 47.;
-        let translate = center().min_w(px(width)).h(px(super::render::action_height())).px(px(12.)).gap(px(6.))
-            .group("result-translate").when(v.assist.translated, |n|n.bg(rgb(c.tint)))
-            .rounded(px(8.)).border_1().border_color(rgb(c.line))
-            .child(icon("Languages",15.,color).group_hover("result-translate",move |n|n.text_color(rgb(c.accent))))
-            .child(dialog_caption(caption,560.,color)
-                .group_hover("result-translate",move |n|n.text_color(rgb(c.accent))));
-        origin.child(grow()).child(click(translate,"translate-selection",cx,Self::translate_selected)
-            .hover(move |n|n.bg(rgb(c.tint))))
+        let idle = face.shape(interface::tr(caption), w);
+        let loading = face.shape(interface::tr("번역 중..."), w);
+        let width = idle.width.max(loading.width) + px(47.);
+        let label = if translating { loading } else { idle };
+        let translate = center().min_w(width).h(px(super::render::action_height())).px(px(12.)).gap(px(6.))
+            .bg(rgb(mix(c.card, c.tint, over))).rounded(px(8.)).border_1().border_color(rgb(c.line))
+            .child(icon("Languages", 15., color)).child(style::shaped_caption(label, button_size() * 1.28));
+        origin.child(grow()).child(if enabled {
+            self.bar_button(click(translate, "translate-selection", cx, Self::translate_selected), key, cx)
+        } else { translate.opacity(0.65).id("translate-selection") })
     }
 
     fn result_title(&self, v: &Session, hit: &Hit, compact: bool, width: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -194,10 +198,12 @@ impl Desk {
             for (i,tag) in tags.into_iter().enumerate() {
                 let excluded = d.policy.filter(v.media).excluded(2,&tag);
                 let color = if excluded { c.ink } else { c.accent };
+                let key = shell::BarButton::Context(Menu::MetaSearch, "api-tag", i);
+                let focused = self.result_option_index("api-tag", w) == Some(i) && w.last_input_was_keyboard();
+                let over = if focused { 1. } else { self.bar_hover.amount(key) };
+                let border = if excluded { c.line } else { mix(c.tint, c.accent, 0.17) };
                 let node = row().gap(px(5.)).max_w_full().min_h(px((2. * interface::size(12.)).max(28.))).rounded_full()
-                    .px(px(10.)).py(px(3.)).border_1().border_color(rgb(if self.result_option_index("api-tag", w) == Some(i) && w.last_input_was_keyboard() {
-                        c.accent
-                    } else if excluded { c.line } else { mix(c.tint,c.accent,0.17) }))
+                    .px(px(10.)).py(px(3.)).border_1().border_color(rgb(mix(border, c.accent, over)))
                     .when(!excluded,|e|e.bg(rgb(mix(c.card,c.tint,0.65))))
                     .when(excluded,|n|n.opacity(0.48))
                     .child(icon(if excluded { "Minus" } else { "Check" },12.,color))
@@ -206,9 +212,8 @@ impl Desk {
                 if v.source != Provider::Library {
                     let tip = if excluded { "클릭하면 메타데이터 적용에 이 태그를 포함합니다." }
                         else { "클릭하면 메타데이터 적용에서 이 태그를 제외합니다." };
-                    let control = click(node,("api-tag",i),cx,move |s,w,cx|s.toggle_tag(&tag,w,cx))
-                        .hover(move|n|n.border_color(rgb(c.accent)));
-                    group = group.child(explain(control,tip,c));
+                    let control = click(node, ("api-tag", i), cx, move |s, w, cx| s.toggle_tag(&tag, w, cx));
+                    group = group.child(explain(self.bar_button(control, key, cx), tip, c));
                 } else { group = group.child(node); }
             }
             let title = format!("{} · {}", interface::tr("장르"), interface::tr("태그"));

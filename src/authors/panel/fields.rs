@@ -66,10 +66,15 @@ impl Desk {
         let enabled = !edit.busy && !edit.query.read(cx).content.trim().is_empty();
         let select = row().flex_none().w(px(if pad < 20. { 128. } else { 170. })).h(px(26. + button_line()))
             .px(px(12.)).pr(px(4.)).rounded(px(7.)).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
-            .child(line(search::label(source), 12., 400., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
+            .child(line(Editor::source_title(source), 13., 400., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
         let bar = row().w_full().flex_none().px(px(pad)).pt(px(if pad < 20. { 16. } else { 20. })).gap(px(9.));
         let bar = if edit.busy { bar.child(select.opacity(0.55)) }
-            else { bar.child(click(select, "author-source", cx, |s, w, cx| s.author_source(None, w, cx))) };
+        else { bar.child(crate::keyboard::focusable(select, "author-source", cx).cursor_pointer()
+            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+                s.toggle_author_sources(w, cx);
+            }))) };
         bar.child(edit.field(None, c, w, cx).flex_1())
             .child(control(self, w, "author-search", (if edit.searching { "검색 중…" } else { "검색" }, "ToolMagnifyingGlass"),
                 enabled, cx, |s, _, cx| s.author_search(cx)))
@@ -77,40 +82,26 @@ impl Desk {
                 |s, _, cx| s.lookup_author(None, true, cx))))
     }
 
-    pub(super) fn author_sources(&self, edit: &Editor, cursor: usize, pad: f32, height: f32, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let step = interface::size(17.) + 10.;
-        let total = step * edit.sources().len() as f32 + 10.;
-        let target = if pad < 20. { 168. } else { 184. };
-        let top = (target + 34. * (interface::scale() - 1.)).min(height - total - 8.).max(8.);
-        let mut list = col().w(px(interface::size(185.).max(176.))).p(px(4.)).rounded(px(9.))
-            .absolute().top(px(top)).left(px(pad)).border_1().border_color(rgb(c.line))
-            .bg(rgb(c.card)).shadow(c.floating_shadow()).occlude();
-        for (i, &(key, title)) in edit.sources().iter().enumerate() {
-            let active = i == cursor;
-            let color = if active { c.button } else { c.ink };
-            let cell = row().w_full().h(px(step)).px(px(6.)).gap(px(5.)).rounded(px(5.))
-                .when(active, |n| n.bg(rgb(c.accent)))
-                .child(center().size(px(14.)).when(edit.source == key, |n| n.child(icon("Check", 12., color))))
-                .child(line(title, 12., 420., color)).id(("author-provider", i)).cursor_pointer()
-                .on_mouse_move(cx.listener(move |s, _, _, cx| {
-                    if let Some(e) = &mut s.portraits.editor && e.source_picker != Some(i) {
-                        e.source_picker = Some(i);
-                        cx.notify();
-                    }
-                }))
-                .on_click(cx.listener(move |s, _, w, cx| {
-                    cx.stop_propagation();
-                    s.author_source(Some(i), w, cx);
-                }));
-            list = list.child(cell);
+    pub(crate) fn author_source_view(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
+        let edit = self.portraits.editor.as_mut()?;
+        let mut menu = edit.source_picker.take()?;
+        let closing = menu.motion.closing;
+        let target = self.keys.option_target("author-source");
+        if !matches!(self.menu, Menu::AuthorEdit(_)) || !menu.anchored(target.as_ref().map(|(_, bounds)| *bounds), w)
+            || !closing && (!self.automated && !w.is_window_active() || !target.is_some_and(|(focus, _)| focus.is_focused(w))) {
+            return None;
         }
-        div().absolute().inset_0().child(div().absolute().inset_0().occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(|s, _, _, cx| {
-                if let Some(edit) = &mut s.portraits.editor { edit.source_picker = None; }
-                cx.stop_propagation();
+        let anchor = menu.anchor;
+        let selected = edit.source_index();
+        let list = menu.workspace_view(selected, self, w, cx, Self::choose_author_source)?;
+        self.portraits.editor.as_mut()?.source_picker = Some(menu);
+        if closing { return Some(list); }
+        Some(list.on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+            if !anchor.inset(px(-1.)).contains(&e.position) && let Some(edit) = &mut s.portraits.editor {
+                edit.close_sources();
                 cx.notify();
-            }))).child(list)
+            }
+        })))
     }
 }
 

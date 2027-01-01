@@ -83,43 +83,29 @@ impl Desk {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         if mods.platform || mods.control { return false; }
-        if t.picker.focus.is_focused(w) && !t.sending && t.job.is_none() && !state.devices.is_empty() {
-            // The legacy select opens on an arrow without changing the connected
-            // device. Only a confirmed choice may request a new destination.
-            let Some(i) = t.picker.cursor else {
-                if !matches!(key, "space" | "enter" | "f4" | "up" | "down") { return false; }
-                if !event.is_held { t.open_picker(&state.devices); }
+        if t.peer_focus.is_focused(w) && !t.sending && t.job.is_none() && !state.devices.is_empty() {
+            if let Some(i) = t.peer_cursor() {
+                if key == "tab" { t.close_picker(); return false; }
+                match key {
+                    "escape" | "f4" => t.close_picker(),
+                    "up" if mods.alt => t.close_picker(),
+                    "enter" | "space" => if !event.is_held { self.select_peer(i, w, cx); },
+                    _ => if let Some(menu) = &mut t.picker { menu.navigate(key, w, cx); },
+                }
                 return true;
-            };
-            if matches!(key, "tab" | "escape" | "f4") || mods.alt && key == "up" {
-                t.picker.cursor = None;
-                return key != "tab";
             }
-            let last = state.devices.len();
-            let next = match key {
-                "enter" | "space" => {
-                    if !event.is_held { self.select_peer(i, w, cx); }
-                    return true;
+            if matches!(key, "space" | "enter" | "f4" | "up" | "down") {
+                if !event.is_held { self.toggle_peer_options(w, cx); }
+                return true;
+            }
+            if let Some(prefix) = self.keys.select_search.typed(event, w, cx) {
+                let selected = t.active_peer(&state.devices);
+                if let Some(i) = prefix.find(state.devices.len() + 1, Some(selected), |i| peer_name(&state.devices, i))
+                    && i != selected {
+                    self.select_peer(i, w, cx);
                 }
-                "home" => 0,
-                "end" => last,
-                "down" => (i + 1).min(last),
-                "up" => i.saturating_sub(1),
-                "pageup" => i.saturating_sub(8),
-                "pagedown" => (i + 8).min(last),
-                _ if key.chars().count() == 1 => {
-                    let mut prefix = t.device_prefix.take()
-                        .filter(|(time, _)| time.elapsed() < Duration::from_millis(800))
-                        .map(|(_, text)| text).unwrap_or_default();
-                    prefix.push_str(&key.to_lowercase());
-                    let found = (0..=last).find(|&n| peer_name(&state.devices, n).to_lowercase().starts_with(&prefix));
-                    t.device_prefix = Some((Instant::now(), prefix));
-                    found.unwrap_or(i)
-                }
-                _ => return true,
-            };
-            t.picker.highlight(next);
-            return true;
+                return true;
+            }
         }
         if mods.alt { return false; }
         let list = t.selected_list(w);
@@ -163,11 +149,6 @@ impl Desk {
 }
 
 impl Dialog {
-    fn open_picker(&mut self, devices: &[Device]) {
-        self.device_prefix = None;
-        self.picker.highlight(self.active_peer(devices));
-    }
-
     fn active_peer(&self, devices: &[Device]) -> usize {
         self.device.as_ref().and_then(|peer| devices.iter().position(|item| item.same(peer))).map_or(0, |i| i + 1)
     }
@@ -179,12 +160,29 @@ fn peer_name(devices: &[Device], index: usize) -> &str {
 }
 
 impl Desk {
+    fn toggle_peer_options(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(t) = self.work.share.direct.shipment.as_ref() else { return; };
+        t.peer_focus.focus(w, cx);
+        let Some(("send-devices", anchor)) = self.sharing_target(w) else { return; };
+        let d = &mut self.work.share.direct;
+        let Some(t) = d.shipment.as_mut() else { return; };
+        if t.peer_cursor().is_some() {
+            t.close_picker();
+        } else {
+            self.keys.select_search = Default::default();
+            let labels = (0..=d.devices.len()).map(|i| peer_name(&d.devices, i).to_owned()).collect();
+            t.picker = Some(SelectPopup::workspace((), anchor, labels, t.active_peer(&d.devices), vec![], w, cx));
+        }
+        cx.notify();
+    }
+
     fn select_peer(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let d = &mut self.work.share.direct;
         let Some(t) = &mut d.shipment else { return; };
-        t.picker.focus.focus(w, cx);
-        t.picker.cursor = None;
-        if index == t.active_peer(&d.devices) { return; }
+        t.peer_focus.focus(w, cx);
+        t.close_picker();
+        cx.notify();
+        if index > d.devices.len() || index == t.active_peer(&d.devices) { return; }
         let id = index.checked_sub(1).and_then(|i| d.devices.get(i)).map(|item| item.id.clone());
         if id.is_none() && d.devices.len() == 1 { return; }
         self.pick_device(id.as_deref().unwrap_or_default());
@@ -197,79 +195,47 @@ impl Desk {
         let tone = if running { c.good } else { c.muted };
         let status = if running { "연동 켜짐" } else { "연동 꺼짐" };
         let label_text = t.device.as_ref().map_or_else(|| interface::tr("받을 기기를 선택하세요").to_owned(), |v| v.name.clone());
-        let bounds = t.picker.bounds.clone();
-        let select = row().w_full().relative().h(px(((interface::size(13.) * 1.44).round() + 16.).max(32.))).pl(px(13.)).pr(px(3.)).gap(px(6.))
+        let select = row().w_full().relative().h(px(((interface::size(13.) * 1.44).round() + 16.).max(32.))).pl(px(10.)).pr(px(3.)).gap(px(6.))
             .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).bg(rgb(c.bg))
-            .child(line(label_text, 13., 400., c.ink).flex_1().min_w_0()).child(icon("ToolAngleDown", 12., c.ink))
-            .child(canvas(move |r, _, _| bounds.set(Some(r)), |_, _, _, _| {}).absolute().left_0().top_0().size_full());
+            .child(line(label_text, 13., 400., c.ink).flex_1().min_w_0()).child(icon("ToolAngleDown", 12., c.ink));
         let section = col().w_full().flex_none()
             .child(row().w_full().min_h(px(26.)).mb(px(10.))
                 .child(label("받을 기기", 13., 600., c.ink)).child(grow()).child(dot(6., tone))
                 .child(label(status, 12., 400., tone).ml(px(6.))));
         let section = if running && !t.sending && !d.devices.is_empty() {
-            section.child(keyboard::click_with_focus(select, "send-devices".into(), Some(&t.picker.focus), cx, |s, w, cx| {
-                let state = &mut s.work.share.direct;
-                let Some(t) = &mut state.shipment else { return; };
-                t.picker.focus.focus(w, cx);
-                if t.picker.cursor.take().is_none() { t.open_picker(&state.devices); }
-            }).cursor_default())
+            section.child(keyboard::focusable_with_handle(select, "send-devices", &t.peer_focus, cx)
+                .cursor_default().on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                    w.prevent_default();
+                    cx.stop_propagation();
+                    s.toggle_peer_options(w, cx);
+                })))
         } else { section.child(select.opacity(0.5)) };
         section.child(transfer_hint("리디브 앱에서 이 PC에 연결해 주세요.", c).mt(px(7.)))
     }
 
-    pub(super) fn peer_options(&self, t: &Dialog, w: &Window, cx: &Context<Self>) -> Option<Div> {
-        let c = self.c;
-        let d = &self.work.share.direct;
-        let (cursor, frame) = t.picker.frame(w, cx)?;
-        let open = t.picker.cursor.is_some();
-        let anchor = t.picker.bounds.get()?.inset(px(-1.));
-        let rect = self.content_bounds(anchor);
-        let count = d.devices.len() + 1;
+    pub(in crate::work::sharing) fn peer_options(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
+        let target = self.sharing_target(w).filter(|p| p.0 == "send-devices").map(|p| p.1);
+        let d = &mut self.work.share.direct;
+        let t = d.shipment.as_mut()?;
+        let mut menu = t.picker.take()?;
+        let closing = menu.motion.closing;
+        if t.sending || t.job.is_some() || !closing && (!menu.anchored(target, w) || !self.automated && !w.is_window_active()) {
+            return None;
+        }
+        let anchor = menu.anchor;
         let selected = t.active_peer(&d.devices);
-        let h = px(interface::size(28.).max(35.));
-        let full = h * count as f32 + px(12.);
-        let above = rect.top() - px(12.);
-        let below = px(self.height) - rect.bottom() - px(12.);
-        let up = full > below && above > below;
-        let height = full.min(px(420.)).min(above.max(below).max(px(1.))) * frame.scale;
-        let top = if up { rect.top() - px(4.) - height } else { rect.bottom() + px(4.) };
-        let pointer = w.last_input_was_keyboard().then(|| w.mouse_position());
-        let offset = t.picker.scroll.0.borrow().base_handle.offset().y;
-        let rows = uniform_list("device-options", count, cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
-            let d = &s.work.share.direct;
-            range.map(|i| {
-                let text = peer_name(&d.devices, i).to_owned();
-                let y = s.titlebar + top + px(6.) + h * i as f32 + offset;
-                let bounds = Bounds::new(point(rect.left() + px(6.), y), size(rect.size.width - px(12.), h));
-                let hover = pointer.is_some_and(|pos| bounds.contains(&pos));
-                let current = i == cursor;
-                row().w_full().h(h).px(px(10.)).gap(px(10.)).id(("pick-send-device", i)).rounded(px(6.))
-                    .text_color(rgb(if current || hover { c.accent } else { c.ink }))
-                    .when(current || hover, |n| n.bg(rgb(if current { c.tint } else { c.hover })))
-                    .child(center().size(px(14.)).flex_none().when(selected == i, |n| n.child(icon("Check", 14., c.accent))))
-                    .child(div().flex_1().min_w_0().truncate().font(interface::ui_font(450.))
-                        .text_size(px(interface::size(13.))).line_height(px(1.4 * interface::size(13.))).child(text))
-                    .when(open, |n| n.cursor_pointer()
-                        .when(!current, |n| n.hover(move |n| n.bg(rgb(c.hover)).text_color(rgb(c.accent))))
-                        .on_click(cx.listener(move |s, _, w, cx| {
-                            s.select_peer(i, w, cx);
-                            cx.stop_propagation();
-                            cx.notify();
-                        })))
-            }).collect::<Vec<_>>()
-        })).size_full().smooth_scroll(&t.picker.scroll);
-        let panel = col().absolute().left(rect.left()).top(top + px(frame.y))
-            .w(rect.size.width * frame.scale).h(height).p(px(5.)).opacity(frame.alpha)
-            .overflow_hidden().border_1().border_color(rgb(c.edge)).rounded(c.card_radius_or(10.).min(px(16.)))
-            .shadow(dropdown_shadow()).bg(rgb(c.card)).child(rows);
-        if !open { return Some(panel); }
-        Some(panel.occlude().on_mouse_down(MouseButton::Left, |_, w, cx| {
-            w.prevent_default();
-            cx.stop_propagation();
-        }).on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, _, cx| {
-            if anchor.contains(&e.position) { return; }
-            if let Some(t) = &mut s.work.share.direct.shipment { t.picker.cursor = None; }
-            cx.notify();
+        let list = menu.workspace_view(selected, self, w, cx, |s, i, w, cx| {
+            if s.work.share.direct.shipment.as_ref().is_some_and(|t| t.peer_cursor().is_some()) {
+                s.select_peer(i, w, cx);
+            }
+        })?;
+        self.work.share.direct.shipment.as_mut()?.picker = Some(menu);
+        if closing { return Some(list); }
+        Some(list.on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+            if !anchor.inset(px(-1.)).contains(&e.position) && let Some(t) = &mut s.work.share.direct.shipment {
+                t.close_picker();
+                cx.notify();
+            }
         })))
     }
 }

@@ -35,7 +35,7 @@ pub(crate) fn primary_choice(w:&mut Window,title:&str,message:&str,buttons:&[&st
 }
 
 #[cfg(target_os = "macos")]
-fn parent_window(w: &Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+pub(super) fn parent_window(w: &Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(w).ok()?.as_raw() else { return None; };
     // SAFETY: The view is borrowed only while GPUI's live window is borrowed

@@ -2,7 +2,7 @@ use super::*;
 
 impl Desk {
     pub(crate) fn metadata_dropdown_moving(&self) -> bool {
-        self.work.metadata.dropdown.as_ref().is_some_and(|menu|
+        self.discovery_opening() || self.work.metadata.dropdown.as_ref().is_some_and(|menu|
             (self.menu == Menu::None || self.menu == menu.popup.field.menu()) && menu.popup.motion.running())
     }
 
@@ -59,6 +59,19 @@ impl Desk {
                 state.tree.groups[state.tree.parent(i)].targets(q.files[i].media())),
             "applyEmpty":state.apply_empty,
         });
+        if self.metadata_active().is_some_and(|f| f.media() == Media::Audio) {
+            let bounds = |(id, i): (&'static str, usize)| self.keys.toolbar_field((id, i)).map(|(_, field)| {
+                let rect = self.content_bounds(field.inset(px(-1.)));
+                [rect.left(), rect.top(), rect.size.width, rect.size.height].map(f32::from)
+            });
+            result["actionButtons"] = serde_json::json!((0..5).map(|i| bounds(("meta-action", i))).collect::<Vec<_>>());
+            result["saveButtons"] = serde_json::json!([0, 1].map(|i| bounds(("meta-save", i))));
+            let buttons = ["meta-art-save", "meta-art-select", "meta-art-embedded"];
+            result["audioCoverButtons"] = serde_json::json!(buttons.map(|id| self.keys.toolbar_field(id).map(|(_, field)| {
+                let rect = self.content_bounds(field.inset(px(-1.)));
+                [rect.left(), rect.top(), rect.size.width, rect.size.height].map(f32::from)
+            })));
+        }
         if let Some((_, field)) = self.keys.toolbar_field("meta-art-images") {
             let rect = self.content_bounds(field.inset(px(-1.)));
             result["pictureField"] = serde_json::json!([rect.left(), rect.top(), rect.size.width, rect.size.height].map(f32::from));

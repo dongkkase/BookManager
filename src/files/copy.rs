@@ -114,6 +114,7 @@ impl Prepared {
             };
             if force || volume!=change.version.volume() {
                 ensure!(!change.version.folder,"다른 디스크의 폴더는 항목별로 준비하세요.");
+                if plan.target.is_some() { p.move_copy(self.copies.len()); }
                 self.copies.insert(i,transfer(change,p)?);
             }
         }

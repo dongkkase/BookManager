@@ -45,7 +45,7 @@ impl Covers {
         }
     }
 
-    fn release(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
+    pub(super) fn release(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         if let Some((_,image))=self.current.take() {cx.drop_image(image,Some(w));}
         self.preview_job.cancel();
         self.images.clear();
@@ -193,7 +193,9 @@ impl Desk {
 
     pub(super) fn import_artwork(&mut self,input:Input,origin:Origin,w:&mut Window,cx:&mut Context<Self>) {
         if self.metadata_active().is_none_or(|v|!editable(v)) || self.work_busy() {return;}
-        self.focus.focus(w,cx);
+        if !matches!(origin, Origin::Local) || self.keys.page_focus(w) != Some("meta-art-select".into()) {
+            self.focus.focus(w,cx);
+        }
         self.menu=Menu::None;
         self.metadata_artwork_tick(w,cx);
         let label = match &input {
@@ -206,13 +208,21 @@ impl Desk {
     fn choose_artwork(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.automated {return;}
         let Some(book)=self.work.metadata.covers.bound.clone() else {return;};
-        let request=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:false,prompt:Some("표지 이미지 선택".into())});
-        cx.spawn_in(w,async move |view,cx|{
-            if let Ok(Ok(Some(paths)))=request.await && let Some(path)=paths.into_iter().next() {
-                let _=view.update_in(cx,|s,w,cx|{
-                    if s.work.metadata.covers.bound.as_ref()==Some(&book) {s.import_artwork(Input::Path(path),Origin::Local,w,cx);}
-                });
-            }
+        let request = crate::popup::cover_file(Media::of(&book.path) == Media::Audio, None, w, cx);
+        cx.spawn_in(w, async move |view, cx| {
+            let result = request.await;
+            let _ = view.update_in(cx, |s, w, cx| {
+                if s.work.metadata.covers.bound.as_ref() != Some(&book) || s.work.tab != Tab::Metadata
+                    || s.menu != Menu::None || s.work_busy() { return; }
+                match result {
+                    Ok(Some(path)) => s.import_artwork(Input::Path(path), Origin::Local, w, cx),
+                    Ok(None) => {}
+                    Err(error) => {
+                        s.work.metadata.status = error.to_string();
+                        s.message(error.to_string(), cx);
+                    }
+                }
+            });
         }).detach();
     }
 
@@ -239,6 +249,7 @@ impl Desk {
             let draft = f.meta.as_mut().unwrap();
             draft.change = change;
             draft.cover_label.clear();
+            self.work.metadata.cover_anchor.focus(w, cx);
             self.refresh_artwork(w,cx);
         }
     }
@@ -273,8 +284,19 @@ impl Desk {
     }
 
     fn export_current(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        if let Some((asset,_))=&self.work.metadata.covers.current {
-            self.export_artwork(asset.clone(),w,cx);
+        let state = &self.work.metadata.covers;
+        if let (Some(book), Some((asset, _))) = (&state.bound, &state.current) {
+            let bound = book.path.clone();
+            self.export_artwork(&book.path, asset.clone(), true, w, cx, move |s, result, cx| {
+                let message = match result {
+                    Ok(()) => "오디오북 썸네일을 저장했습니다.".to_owned(),
+                    Err(e) => format!("{} {}", interface::tr("오디오북 썸네일 저장에 실패했습니다."), interface::tr(&e.to_string())),
+                };
+                if s.metadata_active().is_some_and(|file| file.path == bound) {
+                    s.work.metadata.status.clone_from(&message);
+                }
+                s.message(message, cx);
+            });
         }
     }
 }

@@ -321,19 +321,31 @@ impl Desk {
             format!("{} :", interface::tr(title))
         } else { interface::tr(title).to_owned() };
         let height = (interface::size(12.) * 1.5).ceil() + 16.;
-        let mut control=row().flex_1().min_w_0().min_h(px(height.max(38.))).pr(px(2.)).gap(px(7.))
+        let control=row().flex_1().min_w_0().min_h(px(height.max(38.))).pr(px(2.)).gap(px(7.))
             .child(Lettering::workspace(12., 400., c.ink)
                 .aligned(text, leading(interface::size(12.), 1.5), TextAlign::Right).flex_1())
             .child(icon("ChevronDown",15.,c.ink))
             .when(list==List::Sound && !p.draft.archive.play_sound,|n|n.opacity(0.55));
-        if let Some(index)=p.form.slot(action) {
-            control=Layout::track(control,index,p.form.choices.clone());
-        }
-        let node=row().min_h(px((height + 2.).max(40.))).pl(px(12.)).gap(px(8.))
-            .child(field_label(title, c).max_w(relative(0.40)).py(px(6.)))
-            .child(control);
-        let field=self.form_field(node,action,true);
-        if list==List::Sound && !p.draft.archive.play_sound {field}else{self.form_button(field,action,cx)}
+        let caption = field_label(title, c).max_w(relative(0.40)).py(px(6.));
+        let node = row().min_h(px((height + 2.).max(40.))).pl(px(12.)).gap(px(8.));
+        let Some(index) = p.form.slot(action).filter(|_| list != List::Sound || p.draft.archive.play_sound) else {
+            return self.form_field(node.child(caption).child(control), action, true);
+        };
+        // The select opens on mouse down. Its associated label dispatches a
+        // click on release, so dragging away from a label must not open it.
+        let activate = move |s: &mut Desk, w: &mut Window, cx: &mut Context<Desk>| {
+            s.prefs.keyboard_nav = false;
+            s.preference_action(action, 1, w, cx);
+        };
+        let caption = click(caption, ("prefs-label", index), cx, activate);
+        let control = Layout::track(control, index, p.form.choices.clone()).id(("prefs-row", index))
+            .cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+                activate(s, w, cx);
+                cx.notify();
+            }));
+        self.form_field(node.child(caption).child(control), action, true)
     }
 
     pub(super) fn form_switch(&self,action:PrefAction,on:bool,title:&'static str,description:impl crate::interface::Caption,cx:&Context<Self>)->Div {

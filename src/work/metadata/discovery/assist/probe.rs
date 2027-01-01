@@ -8,7 +8,7 @@ impl Session {
             "preview":a.preview.is_some(),"translated":a.translated,"cached":a.result.is_some(),
             "source":self.hit().is_some_and(|h|h.link=="https://ridibooks.com/books/123"),
             "translation":self.hit().is_some_and(|h|h.title=="Wave" && get(&h.fields,"writer")=="Pencil"),
-            "error":!a.status.is_empty() && !a.busy,
+            "error":!a.status.is_empty() && a.running.is_none(),
             "candidates":if titles.query.is_some() {titles.items.len()} else {0},"selected":titles.selected,
         })
     }

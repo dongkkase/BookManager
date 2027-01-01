@@ -47,9 +47,16 @@ impl State {
     }
 
     fn focus(&mut self, target: Control) {
-        self.hover = None;
+        self.captions.set(self.focus, None);
         self.focus = target;
+        self.captions.set(target, Some(self.cursor(target).0));
         self.reveal.set(!matches!(target, Control::Anchor | Control::Reset | Control::Close));
+    }
+
+    pub(super) fn focus_slider(&mut self, slider: Slider) {
+        self.captions.set(self.focus, None);
+        self.focus = Control::Slide(slider);
+        self.keyboard = false;
     }
 }
 
@@ -59,7 +66,7 @@ impl Desk {
         p.focus = Control::Accent;
         p.keyboard = w.last_input_was_keyboard();
         p.error = false;
-        p.hover = None;
+        p.captions = Captions::default();
         p.scroll = ScrollHandle::new();
         p.reveal.set(false);
         p.world = p.current.background >= WORLD;
@@ -80,6 +87,8 @@ impl Desk {
 
     pub(super) fn choose_appearance(&mut self, control: Control, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let p = &mut self.appearance;
+        p.captions.set(p.focus, None);
+        p.captions.set(control, None);
         p.focus = control;
         p.keyboard = w.last_input_was_keyboard();
         let mut theme = p.current;
@@ -88,7 +97,7 @@ impl Desk {
                 theme = Theme::default();
                 p.world = false;
                 // Keep the header fixed and let the shorter list clamp its current scroll offset.
-                p.hover = None;
+                p.captions = Captions::default();
             }
             Control::Anchor | Control::Close => return self.close_appearance(w, cx),
             Control::Mode => theme.mode = index,
@@ -96,7 +105,7 @@ impl Desk {
             Control::Style => theme.style = index,
             Control::Group(group) => {
                 p.world = group == 1;
-                p.hover = None;
+                p.captions.background = None;
             }
             Control::Background => theme.background = index + if p.world { WORLD } else { 0 },
             Control::ResetPattern => theme.reset_pattern(),
@@ -114,8 +123,7 @@ impl Desk {
         let raw = f32::from(min) + (x - left) / width.max(1.) * f32::from(max - min);
         let mut theme = self.appearance.current;
         slider.set(&mut theme, raw.into());
-        self.appearance.focus = Control::Slide(slider);
-        self.appearance.keyboard = false;
+        self.appearance.focus_slider(slider);
         self.change_appearance(theme, true, w, cx);
         cx.notify();
     }

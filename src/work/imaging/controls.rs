@@ -16,6 +16,8 @@ pub(super) enum Control {
 pub(super) struct Navigation {
     pub stops: RefCell<Vec<(Control, Anchor)>>,
     pub focus: Option<Control>,
+    // Enter blurs a number input but leaves it as the starting point for Tab.
+    pub after_field: Option<usize>,
     pub ring: bool,
 }
 
@@ -26,7 +28,8 @@ impl Navigation {
         let mut node = node.relative()
             .child(canvas(move |bounds, _, _| area.set(Some(bounds)), |_, _, _, _| {}).absolute().size_full().top_0().left_0());
         if self.ring && self.focus == Some(control) && !matches!(control, Control::Field(_)) {
-            node = node.child(div().absolute().inset(px(-2.)).rounded(px(6.)).border_2().border_color(rgb(c.accent)));
+            let inset = if matches!(control, Control::Slider(_)) { -4. } else { -2. };
+            node = node.child(div().absolute().inset(px(inset)).rounded(px(6.)).border_2().border_color(rgb(c.accent)));
         }
         node
     }
@@ -35,7 +38,8 @@ impl Navigation {
         let stops = self.stops.borrow();
         let n = stops.len();
         if n == 0 { return None; }
-        let current = stops.iter().position(|(key, _)| Some(*key) == self.focus);
+        let start = self.focus.or(self.after_field.map(Control::Field));
+        let current = stops.iter().position(|(key, _)| Some(*key) == start);
         let i = if reverse { current.unwrap_or(n) + n - 1 } else { current.map_or(0, |i| i + 1) };
         Some(stops[i % n].0)
     }
@@ -115,6 +119,7 @@ impl Editor {
         if active != self.nav.focus && (active.is_some() || matches!(self.nav.focus, Some(Control::Field(_)))) {
             self.commit_active(w, cx);
             self.nav.focus = active;
+            self.nav.after_field = None;
             self.nav.ring = false;
         }
     }
@@ -146,6 +151,7 @@ impl Desk {
             if keyboard { input.update(cx, |t, cx| t.highlight_all(w, cx)); }
         } else { self.focus.focus(w, cx); }
         v.nav.focus = Some(target);
+        v.nav.after_field = None;
         v.nav.ring = keyboard;
         if (keyboard || matches!(target, Control::Field(_))) && target.in_panel()
             && let Some(bounds) = v.nav.stops.borrow().iter().find(|(k, _)| *k == target).and_then(|(_, anchor)| anchor.get()) {
@@ -181,6 +187,7 @@ impl Desk {
             match key {
                 "enter" => {
                     v.commit_active(w, cx);
+                    v.nav.after_field = Some(i);
                     self.focus.focus(w, cx);
                 }
                 "escape" => {
@@ -208,11 +215,12 @@ impl Desk {
             self.image_action(Action::Remove, w, cx);
         } else if let Some(Control::Slider(i)) = v.nav.focus {
             let (value, min, max) = v.slider(i);
+            let page = (max - min + 5) / 10;
             let next = match key {
                 "down" | "left" => value - 1,
                 "up" | "right" => value + 1,
-                "pageup" => value + (max - min) / 10,
-                "pagedown" => value - (max - min) / 10,
+                "pageup" => value + page,
+                "pagedown" => value - page,
                 "home" => min,
                 "end" => max,
                 _ => value,

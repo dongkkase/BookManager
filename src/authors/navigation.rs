@@ -14,6 +14,28 @@ impl Editor {
         &search::SOURCES[..count]
     }
 
+    pub(super) fn source_title(source: &str) -> &'static str {
+        match (crate::interface::current(), source) {
+            (1, "namuwiki") => "Namuwiki",
+            (1, "cartoon") => "Korea Cartoonists Association",
+            _ => crate::interface::tr(search::label(source)),
+        }
+    }
+
+    pub(super) fn source_index(&self) -> usize {
+        self.sources().iter().position(|&(source, _)| source == self.source).unwrap_or(0)
+    }
+
+    pub(super) fn source_cursor(&self) -> Option<usize> {
+        self.source_picker.as_ref().filter(|p| !p.motion.closing).map(|p| p.cursor)
+    }
+
+    pub(super) fn close_sources(&mut self) {
+        if let Some(menu) = &mut self.source_picker {
+            menu.motion.advance(false, std::time::Instant::now());
+        }
+    }
+
     fn composing(&self, cx: &App) -> bool {
         self.inputs.iter().chain([&self.query]).any(|f| f.read(cx).marked_range.is_some())
     }
@@ -51,24 +73,35 @@ impl Desk {
         animate(w, cx);
     }
 
-    pub(super) fn author_source(&mut self, pick: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(edit) = self.portraits.editor.as_mut() else { return; };
-        if edit.busy { return; }
-        if let Some(slot) = pick.or(edit.source_picker) {
-            let Some(&(source, _)) = edit.sources().get(slot) else { return; };
-            edit.source_picker = None;
-            if edit.source != source {
-                edit.reset_results();
-                edit.source = source;
-                edit.photo_edit = None;
-                edit.photo_source = None;
-                if edit.tab == Tab::Pictures { edit.photo_provider = source; }
-                else { edit.profile_provider = source; }
-            }
+    pub(super) fn toggle_author_sources(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some((focus, anchor)) = self.keys.option_target("author-source") else { return; };
+        let Some(edit) = self.portraits.editor.as_mut().filter(|e| !e.busy) else { return; };
+        focus.focus(w, cx);
+        if edit.source_cursor().is_some() {
+            edit.close_sources();
         } else {
-            edit.source_picker = edit.sources().iter().position(|&(source, _)| source == edit.source);
+            self.keys.select_search = Default::default();
+            let labels = edit.sources().iter().map(|&(key, _)| Editor::source_title(key).to_owned()).collect();
+            edit.source_picker = Some(SelectPopup::workspace((), anchor, labels, edit.source_index(), vec![], w, cx));
         }
-        self.focus_popup_option("author-source", w, cx);
+        cx.notify();
+    }
+
+    pub(super) fn choose_author_source(&mut self, slot: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.portraits.editor.as_mut().filter(|e| !e.busy) else { return; };
+        let Some(&(source, _)) = edit.sources().get(slot) else { return; };
+        edit.close_sources();
+        if edit.source != source {
+            let closing = edit.source_picker.take();
+            edit.reset_results();
+            edit.source_picker = closing;
+            edit.source = source;
+            edit.photo_edit = None;
+            edit.photo_source = None;
+            if edit.tab == Tab::Pictures { edit.photo_provider = source; }
+            else { edit.profile_provider = source; }
+        }
+        if let Some((focus, _)) = self.keys.option_target("author-source") { focus.focus(w, cx); }
         cx.notify();
     }
 
@@ -77,25 +110,36 @@ impl Desk {
         let Some(edit) = self.portraits.editor.as_mut() else { return false; };
         if edit.composing(cx) { return false; }
         let key = e.keystroke.key.as_str();
-        if let Some(cursor) = edit.source_picker {
-            let count = edit.sources().len();
-            let next = match key {
-                "up" => cursor.saturating_sub(1),
-                "down" => (cursor + 1).min(count - 1),
-                "home" => 0,
-                "end" => count - 1,
-                "escape" => { edit.source_picker = None; return true; }
-                "tab" => { self.author_source(Some(cursor), w, cx); return false; }
-                "enter" | "space" => { self.author_source(Some(cursor), w, cx); return true; }
-                _ => return true,
-            };
-            edit.source_picker = Some(next);
+        let alt = e.keystroke.modifiers.alt;
+        if let Some(cursor) = edit.source_cursor() {
+            if !source || key == "tab" {
+                edit.close_sources();
+                return false;
+            }
+            match key {
+                "escape" | "f4" => edit.close_sources(),
+                "up" if alt => edit.close_sources(),
+                "enter" | "space" => if !e.is_held { self.choose_author_source(cursor, w, cx); },
+                _ => if let Some(menu) = &mut edit.source_picker { menu.navigate(key, w, cx); },
+            }
             return true;
         }
-        if source && matches!(key, "up" | "down") {
-            self.author_source(None, w, cx);
-            return true;
+        if source {
+            if matches!(key, "up" | "down" | "enter" | "space" | "f4") {
+                if !e.is_held { self.toggle_author_sources(w, cx); }
+                return true;
+            }
+            if let Some(prefix) = self.keys.select_search.typed(e, w, cx) {
+                let options = edit.sources();
+                let selected = edit.source_index();
+                if let Some(i) = prefix.find(options.len(), Some(selected), |i| Editor::source_title(options[i].0))
+                    && i != selected {
+                    self.choose_author_source(i, w, cx);
+                }
+                return true;
+            }
         }
+        if alt { return false; }
         if tab {
             let index = TABS.iter().position(|item| item.0 == edit.tab).unwrap();
             let next = match key {

@@ -52,7 +52,8 @@ impl Version {
     }
 
     pub fn check(&self,path:&Path)->Result<()> {
-        ensure!(Self::read(path).as_ref().ok()==Some(self),"파일이 변경되었거나 접근할 수 없습니다. 다시 확인하세요.");
+        let current = Self::read(path).context("파일이 변경되었거나 접근할 수 없습니다. 다시 확인하세요.")?;
+        ensure!(&current == self, "파일이 변경되었거나 접근할 수 없습니다. 다시 확인하세요.");
         Ok(())
     }
 }
@@ -171,8 +172,16 @@ pub fn move_exclusive(from:&Path,to:&Path)->Result<()> {
 #[cfg(windows)]
 pub fn move_exclusive(from:&Path,to:&Path)->Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    let wide=|p:&Path|p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
-    let (from,to)=(wide(from),wide(to));
+    let wide = |path: &Path| -> Result<Vec<u16>> {
+        // Direct Win32 calls do not get std::fs's automatic long path prefix.
+        let extended;
+        let path = if path.as_os_str().len() >= 248 {
+            extended = verified_parent(path)?.join(path.file_name().context("파일명을 확인하세요.")?);
+            &extended
+        } else { path };
+        Ok(path.as_os_str().encode_wide().chain(Some(0)).collect())
+    };
+    let (from, to) = (wide(from)?, wide(to)?);
     // No replacement or copy flags. Both UTF-16 paths live for the entire call.
     if unsafe {windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(),to.as_ptr(),0)}==0 {
         return Err(std::io::Error::last_os_error().into());
@@ -186,12 +195,16 @@ pub fn move_exclusive(_from:&Path,_to:&Path)->Result<()> {
 }
 
 pub fn check_parent(path:&Path)->Result<()> {
+    verified_parent(path).map(drop)
+}
+
+pub(super) fn verified_parent(path: &Path) -> Result<PathBuf> {
     let parent=path.parent().context("상위 폴더를 찾을 수 없습니다.")?;
     ensure!(path.is_absolute() && path.to_str().is_some()
         && !path.components().any(|c|c==std::path::Component::ParentDir),"경로를 확인하세요.");
     let resolved=parent.canonicalize()?;
     ensure!(folded(parent)==folded(&resolved) && !parent.is_symlink(),"링크를 거친 경로는 변경할 수 없습니다.");
-    Ok(())
+    Ok(resolved)
 }
 
 #[derive(Serialize,Deserialize)]
@@ -202,10 +215,15 @@ pub struct Plan {
     pub target:Option<PathBuf>,
     #[serde(default)]
     pub cleanup:Vec<PathBuf>,
+    // Existing occupants renamed out of the way are part of rollback, not the user's move count.
+    #[serde(skip)]
+    pub(super) preserved: Vec<usize>,
 }
 
 impl Plan {
-    pub fn new(rows:Vec<Change>)->Self {Self{id:uuid::Uuid::new_v4().to_string(),rows,target:None,cleanup:vec![]}}
+    pub fn new(rows:Vec<Change>)->Self {
+        Self { id:uuid::Uuid::new_v4().to_string(), rows, target:None, cleanup:vec![], preserved:vec![] }
+    }
 
     pub fn validate(&self,roots:&[PathBuf],protected:&[&Path],progress:&Progress)->Result<()> {
         ensure!(!self.rows.is_empty() && self.rows.len()<=250_000,"변경하려는 항목 수를 확인하세요.");
@@ -298,9 +316,15 @@ impl Staged<'_> {
             move_exclusive(&row.from,&self.plan.slot(i)).context("임시 이름을 만들 수 없습니다. 파일 잠금과 권한을 확인하세요.")?;
             self.staged+=1;
         }
+        let mut preserved = self.plan.preserved.iter().copied().peekable();
+        let total = self.plan.rows.len() - self.plan.preserved.len();
+        let mut moved = 0;
         for (i,row) in self.plan.rows.iter().enumerate() {
             ensure!(!progress.stopped(),"중단");
-            progress.mark("새 경로 적용",&label(&row.to),i,self.plan.rows.len());
+            if preserved.next_if_eq(&i).is_none() {
+                progress.mark("새 경로 적용",&label(&row.to),moved,total);
+                moved += 1;
+            }
             let expected=if let Some(copy)=self.prepared.copies.get_mut(&i) {
                 copy.install(&row.to)?;
                 &copy.version

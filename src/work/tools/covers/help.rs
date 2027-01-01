@@ -12,14 +12,34 @@ const SOURCES: [(&str, &str, &str); 3] = [
     ("FileArchive", "책 내부 이미지", "작업 목록에서 미리보는 책의 내부 이미지를 표시합니다. 이전·다음으로 썸네일을 확인하고 새 표지로 사용할 이미지를 고르세요. 이미지의 원래 위치는 바뀌지 않습니다."),
 ];
 
+const COMIC: &str = "만화 압축 파일 안의 표지 이미지를 저장합니다.";
+const EPUB: &str = "EPUB 안의 표지 이미지와 표지 페이지를 저장합니다.";
+const CONVERT: &str = "RAR/CBR은 원본을 유지하고 같은 폴더에 “파일명_cover.cbz”로 새로 저장합니다. 이름이 겹치면 번호를 붙입니다.";
+const AUDIO: &str = "오디오 파일의 표지만 교체합니다. 기존 태그와 재생 데이터는 유지합니다.";
+const TEXT: &str = "TXT 원문은 변경하지 않고 BookManager 표지를 저장합니다. 같은 내용의 TXT 파일에도 동일한 표지가 적용됩니다.";
+const PDF: &str = "PDF 본문과 페이지는 변경하지 않고 BookManager에서 사용할 별도 표지를 저장합니다.";
+const LOCAL_AUDIO: &str = "이 형식은 표지를 직접 쓸 수 없어 원본을 유지하고 BookManager용 별도 표지를 저장합니다.";
+
+pub(super) fn storage_hint(media: Media, method: Method) -> &'static str {
+    match media {
+        Media::Comic if method == Method::Convert => CONVERT,
+        Media::Comic => COMIC,
+        Media::Book => EPUB,
+        Media::Text => TEXT,
+        Media::Pdf => PDF,
+        Media::Audio if method == Method::Linked => LOCAL_AUDIO,
+        Media::Audio => AUDIO,
+    }
+}
+
 const FORMATS: [(&str, &str, &str); 7] = [
-    ("ZIP · CBZ · 7Z · CB7", "원본 파일 안에 저장", "만화 압축 파일 안의 표지 이미지를 저장합니다."),
-    ("EPUB", "원본 파일 안에 저장", "EPUB 안의 표지 이미지와 표지 페이지를 저장합니다."),
-    ("RAR · CBR", "새 CBZ 파일로 저장", "RAR/CBR은 원본을 유지하고 같은 폴더에 “파일명_cover.cbz”로 새로 저장합니다. 이름이 겹치면 번호를 붙입니다."),
-    ("MP3 · M4A · M4B · FLAC · AAC · AIF · AIFF · OGG · OGA · OPUS · WAV · WAVE", "원본 파일 안에 저장", "오디오 파일의 표지만 교체합니다. 기존 태그와 재생 데이터는 유지합니다."),
-    ("TXT", "북매니저에만 저장", "TXT 원문은 변경하지 않고 BookManager 표지를 저장합니다. 같은 내용의 TXT 파일에도 동일한 표지가 적용됩니다."),
-    ("PDF", "북매니저에만 저장", "PDF 본문과 페이지는 변경하지 않고 BookManager에서 사용할 별도 표지를 저장합니다."),
-    ("3GP · AMR · CAF · WEBM", "북매니저에만 저장", "이 형식은 표지를 직접 쓸 수 없어 원본을 유지하고 BookManager용 별도 표지를 저장합니다."),
+    ("ZIP · CBZ · 7Z · CB7", "원본 파일 안에 저장", COMIC),
+    ("EPUB", "원본 파일 안에 저장", EPUB),
+    ("RAR · CBR", "새 CBZ 파일로 저장", CONVERT),
+    ("MP3 · M4A · M4B · FLAC · AAC · AIF · AIFF · OGG · OGA · OPUS · WAV · WAVE", "원본 파일 안에 저장", AUDIO),
+    ("TXT", "북매니저에만 저장", TEXT),
+    ("PDF", "북매니저에만 저장", PDF),
+    ("3GP · AMR · CAF · WEBM", "북매니저에만 저장", LOCAL_AUDIO),
 ];
 
 const OPTIONS: [(&str, &str); 5] = [

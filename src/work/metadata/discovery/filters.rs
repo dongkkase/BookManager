@@ -9,6 +9,8 @@ pub(super) struct Form {
     pub media: Media,
     pub entries: [Entity<TextInput>; 3],
     pub confirm: bool,
+    after_cache: FocusHandle,
+    pub(super) save_error: String,
     fields: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
     focused: Option<usize>,
     within: Option<(usize, Option<usize>)>,
@@ -25,7 +27,8 @@ impl Form {
                 let hint = if policy.filter(media).0[i].is_empty() { "입력 후 Enter..." } else { "추가" };
                 cx.new(|cx| TextInput::new(hint, cx))
             }),
-            policy, media, confirm: false, removed: Default::default(),
+            policy, media, confirm: false, after_cache: cx.focus_handle().tab_stop(false),
+            save_error: String::new(), removed: Default::default(),
             fields: Default::default(), focused: None, within: None, reveal: false, draft: SharedString::default(), term_scroll: Default::default(),
         }
     }
@@ -169,45 +172,70 @@ impl Desk {
         if key == "escape" {
             if !event.is_held { self.discovery_back(false,w,cx); }
             cx.stop_propagation();
-        } else if cmd && !event.is_held && matches!(key,"s" | "enter") {
-            self.save_filter_form(w,cx);
+        } else if cmd && matches!(key, "s" | "enter") {
+            // Shortcuts for the editor behind the dialog must not apply this draft.
             cx.stop_propagation();
         }
         true
     }
 
     fn clear_filter_cache(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let d = &mut self.work.metadata.explorer;
-        if d.saving { return; }
+        let state = &mut self.work.metadata;
+        let d = &mut state.explorer;
+        if d.saving || self.prefs.clearing_search_cache || state.lookup.pending { return; }
         let Some(form) = &mut d.form else { return; };
         let source = form.entries[0].entity_id();
+        let repeat = d.session.as_ref().map(|v| (state.lookup.id, v.choice, state.dialog_query.read(cx).content.clone()));
         form.confirm = false;
-        d.saving = true;
+        form.after_cache.focus(w, cx);
+        self.prefs.clearing_search_cache = true;
+        d.cache_error.clear();
         cx.notify();
         let worker = cx.background_spawn(async { api::purge() });
-        cx.spawn_in(w, async move |weak,cx| {
+        cx.spawn_in(w, async move |weak, cx| {
             let result = worker.await;
-            let _ = weak.update_in(cx, |s,w,cx| {
-                let d = &mut s.work.metadata.explorer;
-                d.saving = false;
+            let _ = weak.update_in(cx, |s, w, cx| {
+                let state = &mut s.work.metadata;
+                let d = &mut state.explorer;
+                s.prefs.clearing_search_cache = false;
                 cx.notify();
-                if result.is_err() {
-                    s.message("검색 캐시를 비우지 못했습니다.",cx);
-                } else if s.menu == Menu::MetaFilters && d.session.is_some()
-                    && d.form.as_ref().is_some_and(|form| form.entries[0].entity_id() == source) {
-                    d.form = None;
-                    s.discover(1,false,w,cx);
-                } else {
-                    s.search_cache_notice(cx);
+                let same_form = s.menu == Menu::MetaFilters
+                    && d.form.as_ref().is_some_and(|form| form.entries[0].entity_id() == source);
+                // A delayed reply must never submit a different query or a newly selected provider.
+                let same_search = repeat.as_ref().is_some_and(|(id, choice, query)| {
+                    *id == state.lookup.id && d.session.as_ref().is_some_and(|v| v.choice == *choice)
+                        && state.dialog_query.read(cx).content == *query && !query.trim().is_empty()
+                });
+                if let Err(error) = result {
+                    if same_form || same_search && s.menu == Menu::MetaSearch {
+                        d.cache_error = interface::tr("검색 캐시를 비우지 못했습니다.").to_owned();
+                        d.cache_error.push_str(&format!(" {error:#}"));
+                    }
+                    return;
                 }
+                let refresh = same_search && (same_form || s.menu == Menu::MetaSearch);
+                let saving = d.saving;
+                if refresh && saving { d.pending_page = Some(1); }
+                s.search_cache_notice(cx);
+                if refresh && !saving { s.discover(1, false, w, cx); }
             });
         }).detach();
     }
 
+    fn cache_question(&self, cx: &App) -> String {
+        let state = &self.work.metadata;
+        let mut prompt = interface::tr("검색 결과와 표지 이미지 캐시를 모두 삭제하시겠습니까?").to_owned();
+        if let Some(v) = &state.explorer.session && !state.dialog_query.read(cx).content.trim().is_empty() {
+            prompt.push('\n');
+            prompt.push_str(&interface::translated!("현재 입력한 검색어로 다시 검색합니다. 검색처 · {}", interface::tr(v.choice.display_name())));
+        }
+        prompt
+    }
+
     fn ask_filter_cache(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let prompt = self.cache_question(cx);
         let Some(form) = &mut self.work.metadata.explorer.form else { return; };
-        if !self.automated && let Some(reply) = crate::popup::yes_no(w, interface::tr("검색 캐시 비우기"),
-            interface::tr("검색 결과와 표지 이미지 캐시를 모두 삭제하시겠습니까?"), cx) {
+        if !self.automated && let Some(reply) = crate::popup::yes_no(w, interface::tr("검색 캐시 비우기"), &prompt, cx) {
             let source = form.entries[0].entity_id();
             cx.spawn_in(w, async move |weak,cx| {
                 if !reply.await { return; }
@@ -299,7 +327,10 @@ impl Desk {
             .child(row().w_full().flex_wrap().gap_x(px(13.)).gap_y(px(8.)).mb(px(if self.height<=740. {10.} else {16.}))
                 .child(dropdown::Trigger::FilterType.label(title, "meta-type-label", cx)).child(select)
                 .child(exclusions::hint("책 유형별로 따로 적용합니다.",c)))
-            .child(self.search_exclusions(|i|self.metadata_rule(form,i,w,cx)))
+            .child(self.search_exclusions(|i| self.metadata_rule(form, i, w, cx)))
+            .children([&self.work.metadata.explorer.cache_error, &form.save_error].into_iter()
+                .filter(|error| !error.is_empty())
+                .map(|error| label(error.clone(), 12., 450., c.danger).w_full().mt(px(12.)).whitespace_normal()))
     }
 
     fn filter_dialog(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -308,8 +339,11 @@ impl Desk {
         let action_height = interface::size(28.).max(34.);
         let width = (self.width-32.).clamp(288.,680.);
         let height = (self.height-32.).max(240.);
-        let close = button(center().size(px(action_height)).rounded(px(8.)).child(icon("X",17.,c.muted)),
-            "close",c,cx,|s,w,cx|s.discovery_back(false,w,cx));
+        let close_key = shell::BarButton::Context(Menu::MetaFilters, "close", 0);
+        let close = center().size(px(action_height)).rounded(px(8.))
+            .bg(rgb(mix(c.card, c.hover, self.bar_hover.amount(close_key)))).child(icon("X", 17., c.muted));
+        let close = if d.saving { close.opacity(0.5).id("close") }
+            else { self.bar_button(click(close, "close", cx, |s, w, cx| s.discovery_back(false, w, cx)), close_key, cx) };
         let header = row().flex_none().w_full().px(px(22.)).py(px(14.)).min_h(px(65.)).border_b_1()
             .border_color(rgb(c.line)).child(label("메타데이터 검색 설정",17.,interface::list_weight(680.),c.ink)).child(grow()).child(close);
         let mut panel = card(c).w(px(width)).max_h(px(height)).rounded(px(16.)).shadow(c.floating_shadow())
@@ -329,29 +363,34 @@ impl Desk {
         if form.confirm {
             let cancel = button(action("아니오","",c.ink,c.card),"meta-cache-no",c,cx,|s,w,cx|s.discovery_back(false,w,cx));
             let yes = button(action("예","Trash2",c.danger,c.card),"meta-cache-yes",c,cx,Self::clear_filter_cache);
-            return panel.child(label("검색 결과와 표지 이미지 캐시를 모두 삭제하시겠습니까?",13.,540.,c.ink).p(px(22.)))
+            return panel.child(label(self.cache_question(cx), 13., 540., c.ink).p(px(22.)).whitespace_normal())
                 .child(footer.child(grow()).child(cancel).child(yes));
         }
         let hover = shell::BarButton::Context(Menu::MetaFilters, "purge", 0);
         let over = self.bar_hover.amount(hover);
-        let purge = action("검색 캐시 비우기","Trash2",c.danger,c.card)
-            .bg(rgb(mix(c.card,c.danger,over*0.09)));
+        let clearing = self.prefs.clearing_search_cache;
+        let purge = action(if clearing { "삭제 중..." } else { "검색 캐시 비우기" }, "Trash2", c.danger, c.card)
+            .bg(rgb(mix(c.card, c.danger, over * 0.11)));
         let tip = if d.session.is_some() { "모든 책 종류의 검색 캐시를 비우고 현재 검색을 다시 실행합니다. 제외 설정은 유지됩니다." }
             else { "모든 책 종류의 검색 캐시를 비웁니다. 제외 설정은 유지됩니다." };
-        if d.saving || self.work.metadata.lookup.pending {
+        if d.saving || clearing || self.work.metadata.lookup.pending {
             footer = footer.child(purge.opacity(0.5));
         } else {
             let purge = self.bar_button(click(purge,"meta-purge",cx,Self::ask_filter_cache),hover,cx);
             footer = footer.child(explain(purge,tip,c));
         }
-        let cancel = action("취소","",c.ink,c.card);
-        let apply = action(if d.saving { "저장 중..." } else { "적용" },"Check",c.button,c.accent).min_w(px(102.));
-        footer = footer.child(grow());
+        let cancel_key = shell::BarButton::Context(Menu::MetaFilters, "cancel", 0);
+        let apply_key = shell::BarButton::Context(Menu::MetaFilters, "apply", 0);
+        let cancel = action("취소", "", c.ink, c.card).bg(rgb(mix(c.card, c.hover, self.bar_hover.amount(cancel_key))));
+        let apply = action(if d.saving { "저장 중..." } else { "적용" }, "Check", c.button, c.accent).min_w(px(102.))
+            .bg(rgb(mix(c.accent, c.ink, self.bar_hover.amount(apply_key) * 0.14)));
+        // Maintain the next Tab position even when the purge button temporarily drops out.
+        footer = footer.child(grow().track_focus(&form.after_cache));
         if d.saving { footer = footer.child(cancel.opacity(0.5)).child(apply.opacity(0.5)); }
         else {
-            footer = footer.child(button(cancel,"meta-filter-cancel",c,cx,|s,w,cx|s.discovery_back(false,w,cx)))
-                .child(click(apply,"meta-filter-apply",cx,Self::save_filter_form)
-                    .hover(move |n| n.bg(rgb(crate::style::mix(c.accent,c.ink,0.13)))));
+            let cancel = click(cancel, "meta-filter-cancel", cx, |s, w, cx| s.discovery_back(false, w, cx));
+            footer = footer.child(self.bar_button(cancel, cancel_key, cx))
+                .child(self.bar_button(click(apply, "meta-filter-apply", cx, Self::save_filter_form), apply_key, cx));
         }
         let body = col().w_full().min_h_0().flex_initial().id("metadata-filter-scroll").overflow_y_scroll()
             .child(self.filter_body(form, w, cx));

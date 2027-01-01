@@ -191,7 +191,8 @@ impl Desk {
                 _ if cmd.starts_with("ui-") => {
                     let key = &cmd[3..];
                     let active = panel.controls.current(w).map(|(name, _)| name).unwrap_or_default();
-                    let select = matches!(active, "skip-back" | "skip-front" | "rate");
+                    let field = controls::Choice::from_control(active);
+                    let select = field.is_some();
                     let activation = matches!(key, "enter" | "space");
                     let movement = matches!(key, "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown");
                     let queue = panel.queue_focus.is_focused(w) && panel.sheet != Sheet::Bookmarks;
@@ -202,24 +203,31 @@ impl Desk {
                     let safe = playback || matches!(key, "tab" | "shift-tab")
                         || key == "escape" && (opened.is_some() || panel.sheet != Sheet::None)
                         || key == "f4" && select
-                        || opened.is_some() && matches!(key, "alt-up" | "3" | "6" | "1" | "2" | "5" | ".")
+                        || opened.is_some() && key == "alt-up"
+                        || select && matches!(key, "3" | "6" | "1" | "2" | "5" | "7" | ".")
                         || activation && (select || queue || mark || panel.removed_mark.is_some() || matches!(active, "close-sheet" | "continuous" | "settings"
                             | "playlist" | "bookmarks" | "info" | "add-mark" | "timer"))
                         || movement && (queue || select || matches!(active, "position" | "settings-volume" | "volume")
                             || panel.sheet != Sheet::None);
                     if !safe { println!("BM {}",json!({"stage":op,"error":true})); return; }
-                    let changed = opened.is_some_and(|(field, i)| field.index(panel.now.status.prefs) != i);
-                    let ack = playback || (activation && (mark || changed || matches!(active, "continuous" | "add-mark" | "timer")
-                        || queue && panel.cursor != panel.now.playlist.index))
-                        || movement && opened.is_none() && matches!(active, "position" | "settings-volume" | "volume");
                     let key = ["enter", "space", "escape", "tab", "shift-tab", "up", "down", "left", "right", "home", "end", "m", "b",
-                        "pageup", "pagedown", "f4", "alt-up", "3", "6", "1", "2", "5", "."]
+                        "pageup", "pagedown", "f4", "alt-up", "3", "6", "1", "2", "5", "7", "."]
                         .into_iter().find(|&k| k == key).unwrap();
                     let key = gpui::Keystroke::parse(key).unwrap();
+                    let event = gpui::KeyDownEvent { keystroke: key.clone(), is_held: false, prefer_character_input: false };
+                    // Only a changed value will receive an asynchronous transport response.
+                    let typed = opened.is_none() && field.is_some_and(|field| {
+                        let current = field.index(panel.now.status.prefs);
+                        panel.select_search.clone().typed(&event, w, cx)
+                            .and_then(|p| p.find(field.len(), Some(current), |i| field.label(i)))
+                            .is_some_and(|i| current != i)
+                    });
+                    let changed = opened.is_some_and(|(field, i)| field.index(panel.now.status.prefs) != i);
+                    let ack = playback || typed || (activation && (mark || changed || matches!(active, "continuous" | "add-mark" | "timer")
+                        || queue && panel.cursor != panel.now.playlist.index))
+                        || movement && opened.is_none() && matches!(active, "position" | "settings-volume" | "volume");
                     w.defer(cx, move |w, cx| {
-                        w.dispatch_event(gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
-                            keystroke: key.clone(), is_held: false, prefer_character_input: false,
-                        }), cx);
+                        w.dispatch_event(gpui::PlatformInput::KeyDown(event), cx);
                         w.dispatch_event(gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke: key }), cx);
                     });
                     if ack { return; }

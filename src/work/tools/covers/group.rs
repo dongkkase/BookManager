@@ -243,12 +243,8 @@ impl Desk {
         if i>=q.files.len() {return;}
         q.active=Some(i);
         self.work.tools.covers.groups.reveal(q,i,open);
-        let editor = &mut self.work.tools.covers;
-        editor.queue_button = None;
-        editor.group_selected = false;
-        editor.queue_focus.focus(w, cx);
-        self.cover_tool_tick(w,cx);
-        cx.notify();
+        self.work.tools.covers.queue_button = None;
+        self.select_cover_subject(false, w, cx);
     }
 
     pub(super) fn remove_tool_group(&mut self, g: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -274,10 +270,7 @@ impl Desk {
         let Some(group) = t.groups.items.get(group) else { return; };
         let q = &mut self.work.queues[SLOT];
         if !q.active.is_some_and(|i| group.indexes.contains(&i)) { q.active = group.indexes.first().copied(); }
-        t.group_selected = true;
-        t.queue_focus.focus(w, cx);
-        self.cover_tool_tick(w, cx);
-        cx.notify();
+        self.select_cover_subject(true, w, cx);
     }
 
     pub(super) fn remove_art_file(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {

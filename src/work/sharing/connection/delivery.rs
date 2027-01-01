@@ -116,8 +116,8 @@ pub(super) struct Dialog {
     show_files: bool,
     skipped: usize,
     body: ScrollHandle,
-    picker: address::Picker,
-    device_prefix: Option<(Instant, String)>,
+    peer_focus: FocusHandle,
+    picker: Option<SelectPopup<()>>,
     close_focus: FocusHandle,
     review_focus: FocusHandle,
     dest_focus: FocusHandle,
@@ -143,7 +143,7 @@ impl Dialog {
             excluded:HashSet::new(),selected:vec![],summary:Summary::default(),device:None,
             destination:Destination::default(),rows:rows::Rows::default(),sources:false,
             body: ScrollHandle::new(), source_list, show_files: true, skipped: 0,
-            picker: address::Picker::new(cx), device_prefix: None, close_focus: cx.focus_handle().tab_stop(true),
+            peer_focus: cx.focus_handle().tab_stop(true), picker: None, close_focus: cx.focus_handle().tab_stop(true),
             review_focus: cx.focus_handle().tab_stop(true),
             dest_focus: cx.focus_handle().tab_stop(true), review_row: 0, dest_row: 0,
             large:false,sending:false,error:None,job:None}
@@ -165,23 +165,32 @@ impl Dialog {
         if self.sending || self.job.is_some(){return;}
         self.destination=Destination::default();
         self.dest_row = 0;
-        self.picker.cursor = None;
+        self.close_picker();
         self.device=device;
         self.large=false;
         if let (Some(server),Some(device))=(server,&self.device){
             self.destination.ask(server,device,None);
         }
     }
-    pub(super) fn sync_picker(&mut self, w: &Window) {
-        self.picker.sync_anchor(w);
+    fn close_picker(&mut self) {
+        if let Some(p) = &mut self.picker { p.motion.advance(false, Instant::now()); }
+    }
+
+    fn peer_cursor(&self) -> Option<usize> {
+        self.picker.as_ref().filter(|p| !p.motion.closing).map(|p| p.cursor)
     }
 
     #[cfg(feature = "visual-checks")]
     pub(super) fn picker_moving(&self) -> bool {
-        self.picker.moving()
+        self.picker.as_ref().is_some_and(|p| p.motion.running())
     }
 
-    pub(super) fn sync_devices(&mut self,devices:&[Device]) {
+    pub(super) fn sync_devices(&mut self, before: &[Device], devices: &[Device]) {
+        // A row must still point to the same device when the click is released.
+        if self.picker.is_some() && (before.len() != devices.len()
+            || before.iter().zip(devices).any(|(a, b)| a.name != b.name || !a.same(b))) {
+            self.picker = None;
+        }
         if self.device.as_ref().is_some_and(|v|!devices.iter().any(|d|d.same(v))){
             self.choose(None,None);
         }

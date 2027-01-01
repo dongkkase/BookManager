@@ -130,6 +130,7 @@ impl Reader {
     }
 
     pub(super) fn toggle_style_menu(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.voice.select_search = Default::default();
         self.controls.focus_index("role-field", id, w, cx);
         if self.voice.active_style().is_some_and(|(field, _)| field == id) {
             self.close_style_menu(cx);
@@ -168,6 +169,14 @@ impl Reader {
         }
         if control == "role-field" && matches!(key, "up" | "down" | "f4") {
             if !event.is_held { self.toggle_style_menu(id, w, cx); }
+            return true;
+        }
+        if control == "role-field" && let Some(prefix) = self.voice.select_search.typed(event, w, cx) {
+            let selected = self.voice.style_index(id);
+            let len = if id.is_multiple_of(2) { PRESETS.len() } else { VOICES.len().max(selected) + 1 };
+            if let Some(i) = prefix.find(len, Some(selected), |i| self.voice.style_label(id, i)) {
+                self.voice_cmd(Cmd::PickStyle(id, i), w, cx);
+            }
             return true;
         }
         if alt { return false; }

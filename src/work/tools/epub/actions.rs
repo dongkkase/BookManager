@@ -15,20 +15,30 @@ fn collect(paths:Vec<PathBuf>,p:&Progress)->Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn inspect(paths:Vec<PathBuf>,p:&Progress)->Result<Vec<Book>> {
-    let mut results=Vec::new();
-    let mut count=0;
-    let total=paths.len();
-    for (i,path) in paths.into_iter().enumerate() {
-        ensure!(!p.stopped(),"분석을 중단했습니다.");
-        p.mark("EPUB 분석",&filename(&path),i,total);
-        let data=Analysis::read(&path,p);
-        count+=data.as_ref().map_or(0,|a|a.resources.len());
-        ensure!(count<=750_000,"한 번에 분석할 자료가 너무 많습니다. 폴더를 나눠 추가하세요.");
-        results.push(Book::new(path,data));
+type Addition = Vec<(PathBuf, Result<Analysis>)>;
+
+fn inspect(paths: Vec<PathBuf>, known: &HashMap<String, crate::import::Identity>, p: &Progress) -> Result<Addition> {
+    let mut pending = Vec::new();
+    for path in paths {
+        ensure!(!p.stopped(), "분석을 중단했습니다.");
+        let key = intake::key(&path);
+        if known.get(&key).is_none_or(|stamp| crate::import::identity(&path).ok().flatten().as_ref() != Some(stamp)) {
+            pending.push(path);
+        }
     }
-    ensure!(!p.stopped(),"분석을 중단했습니다.");
-    Ok(results)
+    let mut count = 0;
+    let mut updates = Vec::with_capacity(pending.len());
+    let total = pending.len();
+    for (i, path) in pending.into_iter().enumerate() {
+        ensure!(!p.stopped(), "분석을 중단했습니다.");
+        p.mark("EPUB 분석", &filename(&path), i, total);
+        let data = Analysis::read(&path, p);
+        count += data.as_ref().map_or(0, |a| a.resources.len());
+        ensure!(count <= 750_000, "한 번에 분석할 자료가 너무 많습니다. 폴더를 나눠 추가하세요.");
+        updates.push((path, data));
+    }
+    ensure!(!p.stopped(), "분석을 중단했습니다.");
+    Ok(updates)
 }
 
 impl Editor {
@@ -93,14 +103,30 @@ impl Editor {
         self.removed_origin.focus(w, cx);
     }
 
-    fn receive(&mut self,new:Vec<Book>,replace:bool,w:&mut Window,cx:&mut Context<Desk>)->usize {
-        if new.is_empty() {return 0;}
-        if replace { self.clear_books(w, cx); }
-        let mut known = self.books.iter().map(|b| intake::key(&b.path)).collect::<HashSet<_>>();
-        let old = self.count();
-        self.books.extend(new.into_iter().filter(|b| known.insert(intake::key(&b.path))));
-        if self.count() != old { self.update_queue(old > 4, w, cx); }
-        self.count()-old
+    fn receive(&mut self, new: Addition, replace: bool, w: &mut Window, cx: &mut Context<Desk>) {
+        if new.is_empty() { return; }
+        if replace {
+            self.clear_books(w, cx);
+            self.queue_panel.set_offset(Point::default());
+            self.compare_table.set_offset(Point::default());
+        }
+        let was_table = self.count() > 4;
+        let previous = self.books.iter().enumerate().map(|(i, b)| (intake::key(&b.path), i)).collect::<HashMap<_, _>>();
+        let mut refresh = false;
+        for (path, result) in new {
+            if let Some(&i) = previous.get(&intake::key(&path)) {
+                self.books[i].load(result);
+                refresh |= self.active == Some(i);
+            } else {
+                self.books.push(Book::new(path, result));
+            }
+        }
+        if refresh && self.active.is_some() {
+            self.overrides.clear();
+            self.list(true, cx);
+            self.sync(w, cx);
+        }
+        self.update_queue(was_table, w, cx);
     }
 
     fn report(&mut self,results:Results,stopped:bool)->bool {
@@ -184,29 +210,17 @@ impl Editor {
 
 impl Desk {
     pub(in crate::work::tools) fn epub_intake(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
-        let offer=launch.folder && self.work.tools.epub.count()>0;
-        self.intake_job("EPUB 용량 최적화",w,cx,move|p|{
-            let paths=collect(launch.paths,&p)?;
-            if offer {Ok((Some(paths),vec![]))} else {Ok((None,inspect(paths,&p)?))}
-        },move|s,(offer,new),w,cx|{
-            if offer.is_some() {
-                s.work.tools.epub.offer=offer;
-                s.pop(Menu::ToolReceive,w,cx);
-            } else {s.got_epubs(new,launch.replace,w,cx);}
+        let known = if launch.replace { HashMap::new() } else {
+            self.work.tools.epub.books.iter().filter_map(|book| {
+                Some((intake::key(&book.path), book.data.as_ref()?.stamp.clone()))
+            }).collect()
+        };
+        self.intake_job("EPUB 용량 최적화", w, cx, move |p| {
+            inspect(collect(launch.paths, &p)?, &known, &p)
+        }, move |s, new, w, cx| {
+            s.work.tools.epub.receive(new, launch.replace, w, cx);
+            s.focus.focus(w, cx);
         });
-    }
-
-    pub(in crate::work::tools) fn receive_epub_paths(&mut self,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(paths)=self.work.tools.epub.offer.take() else {return;};
-        self.dismiss_tool_menu(w,cx);
-        self.intake_job("EPUB 용량 최적화",w,cx,move|p|inspect(paths,&p),
-            move|s,new,w,cx|s.got_epubs(new,replace,w,cx));
-    }
-
-    fn got_epubs(&mut self,new:Vec<Book>,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let n=self.work.tools.epub.receive(new,replace,w,cx);
-        if n==0 {self.message("이미 목록에 있는 EPUB입니다.",cx);}
-        self.focus.focus(w,cx);
     }
 
     pub(super) fn inspect_epub(&mut self,w:&mut Window,cx:&mut Context<Self>) {

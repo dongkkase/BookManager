@@ -98,6 +98,17 @@ export async function checkFolderRefresh({ step, folder, db, library }) {
     await treeFocus();
     assert.equal(saved(deep), 3);
     assert.equal(saved(moved), undefined);
+    await key('refresh-folder');
+    await key('context-folder');
+    const request = await key('bar-context-move');
+    assert.deepEqual(request.moves, [1, 0, 0]);
+    const arrived = await step('organize-files-move-apply');
+    assert.equal(arrived.folderName, 'nested');
+    assert.equal(arrived.controls.selection, 0);
+    assert.equal(saved(join(folder, 'nested', 'f5-deep.txt')), 3);
+    assert.equal((await key('bar-nav-back')).folderName, 'refresh-test');
+    await step('organize-key-undo');
+    assert.equal(saved(deep), 3);
     await key('dashboard');
     console.log('폴더 갱신 · 등록 전 목록·집계·검색, 경로 옆 새로고침과 F5, 선택 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
 }

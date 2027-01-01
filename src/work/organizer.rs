@@ -38,7 +38,7 @@ pub(super) struct Editor {
     outputs:HashMap<(usize,usize),Output>,
     conflicts:Vec<layout::Conflict>,
     error:Option<String>,
-    result: Option<(engine::Completion, Vec<PathBuf>)>,
+    result: Option<crate::work::results::Report>,
     area:Option<tree::Area>,
 }
 
@@ -59,6 +59,16 @@ impl Editor {
         if let Some(titles) = &self.titles {
             for file in &mut queue.files { titles.apply(&mut file.org, false); }
         }
+    }
+
+    pub(super) fn reset_file_views(&mut self) {
+        self.invalidate();
+        self.layout = Layout::default();
+        self.path_edit = None;
+        self.group = None;
+        self.result = None;
+        self.area = None;
+        self.folded_scroll = None;
     }
 
     pub(super) fn invalidate(&mut self) {

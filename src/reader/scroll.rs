@@ -69,8 +69,8 @@ pub(super) enum Destination {
 
 #[derive(Default)]
 pub(super) struct State {
-    pub(super) menu: Option<(Field, bool)>,
-    pub(super) cursor: usize,
+    pub(super) menu: Option<SelectPopup<(Field, bool)>>,
+    search: SelectSearch,
     pub(super) editing: Option<bool>,
     repeat: crate::input::NumberRepeat,
     pub(super) auto: bool,
@@ -87,6 +87,10 @@ impl NumberStepper for Reader {
 }
 
 impl State {
+    pub(super) fn active_menu(&self) -> Option<(Field, bool)> {
+        self.menu.as_ref().filter(|p| !p.motion.closing).map(|p| p.field)
+    }
+
     pub(super) fn stop(&mut self) {
         self.auto = false;
         self.target = None;
@@ -191,46 +195,89 @@ impl Reader {
         });
     }
 
-    pub(super) fn scroll_control_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn close_scroll_menu(&mut self, cx: &mut Context<Self>) {
+        if cx.global::<crate::settings::Motion>().reduced(cx) {
+            self.scroller.menu = None;
+        } else if let Some(menu) = &mut self.scroller.menu {
+            menu.motion.advance(false, Instant::now());
+        }
+        cx.notify();
+    }
+
+    pub(super) fn toggle_scroll_menu(&mut self, field: Field, settings: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let id = field.id(settings);
+        let Some(anchor) = self.controls.indexed_bounds("scroll-field", id) else { return; };
+        self.controls.focus_index("scroll-field", id, w, cx);
+        if self.scroller.active_menu() == Some((field, settings)) {
+            self.close_scroll_menu(cx);
+            return;
+        }
+        let labels = field.choices(settings);
+        let Some(last) = labels.len().checked_sub(1) else { return; };
+        self.scroller.search = Default::default();
+        self.scroller.menu = Some(SelectPopup::new((field, settings), anchor, labels, field.selected(&self.prefs), last, w, cx));
+        cx.notify();
+    }
+
+    pub(super) fn scroll_control_key(&mut self, event: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let key = event.keystroke.key.as_str();
+        let alt = event.keystroke.modifiers.alt;
         if self.scroller.editing.is_some() && self.scroll_input.focus_handle(cx).is_focused(w) {
+            if alt { return false; }
             if key == "escape" && !self.panel.side() { return true; }
             if !matches!(key, "up" | "down") { return false; }
             self.step_amount(key == "up", w, cx);
             return true;
         }
         let Some((name, _)) = self.controls.current(w) else { return false; };
-        let (field, settings) = if name == "scroll-field" {
+        if name == "scroll-field" {
             let Some(id) = self.controls.index(w) else { return false; };
-            Field::at(id)
-        } else if name == "scroll-amount-range" {
-            (Field::Keyboard, true)
-        } else {
-            return false;
-        };
-        let open = self.scroller.menu == Some((field, settings));
-        let current = if open { self.scroller.cursor } else { field.selected(&self.prefs) };
-        let last = if field == Field::Keyboard { 18 } else { field.choices(settings).len() - 1 };
-        let next = match key {
-            "escape" if open => {
-                self.scroller.menu = None;
-                cx.notify();
+            let (field, settings) = Field::at(id);
+            if self.scroller.active_menu() == Some((field, settings)) {
+                match key {
+                    "tab" => {
+                        self.close_scroll_menu(cx);
+                        return false;
+                    }
+                    "escape" | "f4" => self.close_scroll_menu(cx),
+                    "up" if alt => self.close_scroll_menu(cx),
+                    // GPUI activates the field on key-up.
+                    "enter" | "space" => {}
+                    _ => if let Some(menu) = &mut self.scroller.menu {
+                        menu.navigate(key, w, cx);
+                        cx.notify();
+                    },
+                }
                 return true;
             }
+            if matches!(key, "up" | "down" | "f4") {
+                if !event.is_held { self.toggle_scroll_menu(field, settings, w, cx); }
+                return true;
+            }
+            if let Some(prefix) = self.scroller.search.typed(event, w, cx) {
+                let choices = field.choices(settings);
+                let selected = field.selected(&self.prefs);
+                if let Some(i) = prefix.find(choices.len(), Some(selected), |i| &choices[i]) && i != selected {
+                    self.action(input::Action::ScrollSet(field, i), w, cx);
+                }
+                return true;
+            }
+            return false;
+        }
+        if alt || name != "scroll-amount-range" { return false; }
+        let field = Field::Keyboard;
+        let current = field.selected(&self.prefs);
+        let last = 18;
+        let next = match key {
             "home" => 0,
             "end" => last,
-            "pageup" if field == Field::Keyboard => (current + 2).min(last),
-            "pagedown" if field == Field::Keyboard => current.saturating_sub(2),
-            "pageup" => 0,
-            "pagedown" => last,
-            "left" | "right" | "up" | "down" => {
-                let forward = key == "right" || key == if field == Field::Keyboard { "up" } else { "down" };
-                if forward { (current + 1).min(last) } else { current.saturating_sub(1) }
-            }
+            "pageup" => (current + 2).min(last),
+            "pagedown" => current.saturating_sub(2),
+            "right" | "up" => (current + 1).min(last),
+            "left" | "down" => current.saturating_sub(1),
             _ => return false,
         };
-        if open {
-            self.scroller.cursor = next;
-        } else if next != current {
+        if next != current {
             field.change(next, &mut self.prefs);
             self.save();
         }

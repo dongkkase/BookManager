@@ -43,9 +43,10 @@ impl Desk {
         let width = &f.fields[2];
         let spin = self.number_stepper(width, inspector_step(), width.focus_handle(cx).is_focused(w), cx,
             |s, up, w, cx| s.step_image_width(up, w, cx));
+        let unit = click(unit, "image-unit", cx, move |s, w, cx| s.pop(menu, w, cx));
         let size = row().w_full().gap(px(8.))
             .child(detail_input(width, false, c, w, cx).group("number-input").w(px(85.)).child(spin))
-            .child(click(unit, "image-unit", cx, move |s, w, cx| s.pop(menu, w, cx)));
+            .child(self.tool_select_input(unit, menu, cx));
         let alt = if decorative {
             div().w_full().h(px(property_height(5))).border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).rounded(px(6.)).opacity(0.55)
         } else { detail_input(&f.fields[1], true, c, w, cx) };

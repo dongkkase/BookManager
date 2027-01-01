@@ -142,7 +142,6 @@ type ControlBounds<T> = std::rc::Rc<std::cell::Cell<Option<T>>>;
 
 pub(super) struct Editor {
     books:Vec<Book>,
-    pub(super) offer:Option<Vec<PathBuf>>,
     checked:usize,
     estimates:(u64,u64,usize),
     backup:bool,
@@ -198,7 +197,7 @@ impl Editor {
         }).detach();
         let dimension = cx.new(|cx| TextInput::new("", cx).centered());
         cx.observe(&dimension, |_, _, cx| cx.notify()).detach();
-        Self{books:vec![],offer:None,backup:true,checked:0,estimates:(0,0,0),active:None,anchor:None,visible:vec![],
+        Self{books:vec![],backup:true,checked:0,estimates:(0,0,0),active:None,anchor:None,visible:vec![],
             resources:vec![],page:0,filters:Filters{books,assets,condition:0,sort:0,kind:0,order:0},warnings:false,compare:false,
             show_resources:false,scroll:UniformListScrollHandle::new(),assets:ScrollHandle::new(), table: ScrollHandle::new(),
             body: ScrollHandle::new(), settings: ScrollHandle::new(), summary: ScrollHandle::new(),
@@ -223,7 +222,6 @@ impl Editor {
     // The backup choice belongs to the tool, not to the current list.
     fn clear_books(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
         self.books.clear();
-        self.offer=None;
         self.anchor=None;
         self.active=None;
         self.queue_button = None;

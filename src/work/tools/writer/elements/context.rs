@@ -95,7 +95,7 @@ impl Tools {
 
 impl Desk {
     pub(in crate::work::tools::writer) fn sync_chapter_tools(&mut self, w: &mut Window, cx: &App) {
-        let indent = self.menu.writer_select() && self.keys.chapter_indent_open();
+        let indent = self.menu.tool_select() && self.keys.chapter_indent_open();
         let ready = self.menu == Menu::None || indent;
         let t = self.studio_mut();
         let enabled = ready && t.mode() == header::View::Edit;

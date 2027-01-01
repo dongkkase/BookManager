@@ -6,9 +6,13 @@ const BLUE: u32 = 0x267daf;
 
 fn caption(option: Field, text: &'static str, settings: bool, cx: &Context<Reader>) -> Stateful<Div> {
     let node = label(text, 11., 400., 0xcecece).h(px(16.5)).id(("scroll-label", option.id(settings)));
-    let node = if option == Field::Keyboard && !crate::keyboard::is_passive() {
+    let node = if option != Field::Behavior && !crate::keyboard::is_passive() {
         node.on_click(cx.listener(move |s, _, w, cx| {
-            if s.scroller.editing != Some(settings) { s.action(Action::EditAmount(settings), w, cx); }
+            if option != Field::Keyboard {
+                s.action(Action::ScrollMenu(option, settings), w, cx);
+            } else if s.scroller.editing != Some(settings) {
+                s.action(Action::EditAmount(settings), w, cx);
+            }
             cx.stop_propagation();
         }))
     } else { node };
@@ -49,35 +53,56 @@ impl Reader {
     fn scroll_select(&self, option: Field, settings: bool, width: f32, cx: &Context<Self>) -> Div {
         let options = option.choices(settings);
         let selected = option.selected(&self.prefs);
-        let active = self.scroller.menu == Some((option, settings));
         let id = option.id(settings);
         let choice = row().w_full().h(px(28.)).pl(px(11.)).pr(px(3.)).gap(px(3.))
-            .border_1().border_color(rgb(if active { 0x70b9e8 } else { 0x4a4a4a }))
+            .border_1().border_color(rgb(0x4a4a4a))
             .bg(rgb(0x2b2b2b)).rounded(px(4.))
             .child(label(options[selected].clone(), 11., 400., TEXT).truncate().flex_1())
             .child(icon("ReaderAngleDown", 12., TEXT));
-        let button = activate(Controls::bordered_target(choice, ("scroll-field", id), 4., cx),
-            Action::ScrollMenu(option, settings), cx);
-        let mut control = div().relative().flex_none().w(px(width)).h(px(28.))
-            .child(title_hint(button, option.title(), chrome()));
-        if active {
-            let mut list = col().w(px(width.max(112.))).p(px(4.)).occlude().bg(rgb(0x272727))
-                .rounded(px(7.)).border_1().border_color(rgb(0x515151)).shadow(shadow(0x00000060, 6., 20.));
-            for (i, text) in options.into_iter().enumerate() {
-                let cell = row().w_full().h(px(26.)).flex_none().px(px(8.)).rounded(px(4.))
-                    .when(i == self.scroller.cursor, |b| b.bg(rgb(0x245576)))
-                    .child(label(text, 11., 500., WHITE).truncate());
-                list = list.child(cell.id(("scroll-item", id * 32 + i)).cursor_pointer()
-                    .on_click(cx.listener(move |s, _, w, cx| {
-                        s.action(Action::ScrollSet(option, i), w, cx);
-                        cx.stop_propagation();
-                    })).hover(|b| b.bg(rgb(0x347da9))));
-            }
-            control = control.child(at(0., 30., width, 0.).child(gpui::deferred(
-                gpui::anchored().snap_to_window_with_margin(px(6.)).child(list)
-            )));
+        let button = Controls::select_target(choice, ("scroll-field", id), 4., cx)
+            .when(!crate::keyboard::is_passive(), |node| node.cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
+                    w.prevent_default();
+                    cx.stop_propagation();
+                    s.action(Action::ScrollMenu(option, settings), w, cx);
+                }))
+                .on_click(cx.listener(move |s, e, w, cx| {
+                    cx.stop_propagation();
+                    if !matches!(e, gpui::ClickEvent::Keyboard(_)) { return; }
+                    let action = match s.scroller.menu.as_ref() {
+                        Some(menu) if !menu.motion.closing && menu.field == (option, settings) =>
+                            Action::ScrollSet(option, menu.cursor),
+                        _ => Action::ScrollMenu(option, settings),
+                    };
+                    s.action(action, w, cx);
+                })));
+        div().flex_none().w(px(width)).h(px(28.)).child(title_hint(button, option.title(), chrome()))
+    }
+
+    pub(super) fn scroll_popup(&mut self, controls: &Controls, w: &Window, cx: &Context<Self>) -> Option<Div> {
+        let menu = self.scroller.menu.as_mut()?;
+        let (option, settings) = menu.field;
+        let id = option.id(settings);
+        if !menu.anchored(controls.indexed_bounds("scroll-field", id), w)
+            || !menu.motion.closing && (controls.current(w).map(|(name, _)| name) != Some("scroll-field")
+                || controls.index(w) != Some(id)) {
+            self.scroller.menu = None;
+            return None;
         }
-        control
+        let Some(list) = menu.view(option.selected(&self.prefs), chrome(), w, cx, move |s, i, w, cx| {
+            s.action(Action::ScrollSet(option, i), w, cx);
+        }) else {
+            self.scroller.menu = None;
+            return None;
+        };
+        let closing = menu.motion.closing;
+        let anchor = menu.anchor;
+        let scroll = menu.scroll.clone();
+        let list = self.select_with_scrollbar(list, scroll, cx);
+        if closing { return Some(list); }
+        Some(list.on_mouse_down_out(cx.listener(move |s, e: &gpui::MouseDownEvent, _, cx| {
+            if !anchor.inset(px(-1.)).contains(&e.position) { s.close_scroll_menu(cx); }
+        })))
     }
 
     fn auto_button(&self, settings: bool, cx: &Context<Self>) -> Div {

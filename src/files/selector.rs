@@ -25,6 +25,7 @@ pub(super) struct Popup {
     search: String,
     last_key: Instant,
     motion: MenuMotion,
+    highlights: Vec<style::SelectionHighlight>,
 }
 
 impl Dialog {
@@ -104,21 +105,23 @@ impl Desk {
             }))
     }
 
+    fn file_select_options(&self) -> Option<(usize, Vec<String>)> {
+        match self.menu {
+            Menu::MoveFiles => self.destinations(),
+            Menu::Rename if self.files.mode.sequence => Some((usize::from(!self.files.mode.before),
+                [true, false].map(|before| sequence_label(before).to_owned()).to_vec())),
+            _ => None,
+        }
+    }
+
     fn toggle_file_select(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.keys.select_search = Default::default();
         if self.files.selector.as_ref().is_some_and(|p| !p.motion.closing) {
             self.close_file_select(cx);
             return;
         }
         let Some((focus, anchor)) = self.keys.option_target(self.file_select_name()) else { return };
-        let (selected, labels) = match self.menu {
-            Menu::MoveFiles => {
-                let Some(choices) = self.destinations() else { return };
-                choices
-            }
-            Menu::Rename if self.files.mode.sequence => (usize::from(!self.files.mode.before),
-                [true, false].map(|before| sequence_label(before).to_owned()).to_vec()),
-            _ => return,
-        };
+        let Some((selected, labels)) = self.file_select_options() else { return; };
         focus.focus(w, cx);
         let local = self.content_bounds(anchor);
         let face = option_face(0);
@@ -147,6 +150,7 @@ impl Desk {
         let popup = Popup {
             menu: self.menu, anchor, rect, labels, offsets, selected, cursor: selected, search: String::new(),
             last_key: now, motion: MenuMotion::new(now, !cx.global::<settings::Motion>().reduced(cx)),
+            highlights: Vec::new(),
         };
         self.keys.inner = ScrollHandle::new();
         popup.reveal(&self.keys.inner);
@@ -168,7 +172,10 @@ impl Desk {
         if self.menu != popup.menu || popup.motion.closing { return; }
         let changed = index != popup.selected;
         self.close_file_select(cx);
-        if !changed { return; }
+        if changed { self.apply_file_option(index, cx); }
+    }
+
+    fn apply_file_option(&mut self, index: usize, cx: &mut Context<Self>) {
         match self.menu {
             Menu::MoveFiles => self.set_destination(index, cx),
             Menu::Rename => self.rename_position(index == 0, cx),
@@ -204,6 +211,13 @@ impl Desk {
             if !e.is_held { self.toggle_file_select(w, cx); }
             return true;
         }
+        if focused && let Some(prefix) = self.keys.select_search.typed(e, w, cx)
+            && let Some((selected, labels)) = self.file_select_options() {
+            if let Some(i) = prefix.find(labels.len(), Some(selected), |i| &labels[i]) && i != selected {
+                self.apply_file_option(i, cx);
+            }
+            return true;
+        }
         false
     }
 
@@ -222,6 +236,11 @@ impl Desk {
             self.files.selector = None;
             return None;
         }
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        popup.highlights.resize_with(popup.labels.len(), style::SelectionHighlight::default);
+        for (i, row) in popup.highlights.iter_mut().enumerate() {
+            row.update(popup.cursor == i, reduced, w);
+        }
         let c = self.c;
         let popup = self.files.selector.as_ref()?;
         let scroll = &self.keys.inner;
@@ -232,16 +251,15 @@ impl Desk {
         let width = f32::from(rect.size.width) - 56. - gutter;
         let mut list = col().size_full().p(px(5.)).id("file-select-list").overflow_y_scroll();
         for (i, title) in popup.labels.iter().enumerate() {
-            let current = popup.cursor == i;
             let selected = popup.selected == i;
             let key = BarButton::Context(self.menu, "file-option", i);
             let hover = self.bar_hover.amount(key);
-            let ink = if current { c.accent } else { mix(c.ink, c.accent, hover) };
+            let (ink, background) = popup.highlights[i].option_colors(c, hover);
             let face = option_face(ink);
             let lines = face.normal_lines(title, px(width), None, w);
             let option = row().w_full().flex_none().h(px(popup.offsets[i + 1] - popup.offsets[i]))
                 .rounded(px(6.)).px(px(10.)).gap(px(10.))
-                .bg(rgb(if current { c.tint } else { mix(c.card, c.hover, hover) }))
+                .bg(rgb(background))
                 .child(center().size(px(14.)).flex_none().when(selected, |n| n.child(icon("Check", 14., c.accent))))
                 .child(shaped_paragraph(lines, width, leading(face.size, 1.4)));
             if popup.motion.closing {

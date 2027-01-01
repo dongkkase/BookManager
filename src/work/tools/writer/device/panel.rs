@@ -59,6 +59,7 @@ impl Desk {
                 .child(label(d.view_label(pick, current), 11., 400., c.ink).min_w_0().flex_1().overflow_hidden())
                 .child(icon("ToolAngleDown", 12., c.ink));
             let control = click(control, id, cx, move |s, w, cx| s.pop(menu, w, cx));
+            let control = self.tool_select_input(control, menu, cx);
             if pick == Choice::Device { control } else { style::title_hint(control, hint, c) }
         };
         let fields = |i: usize, name: &'static str| {

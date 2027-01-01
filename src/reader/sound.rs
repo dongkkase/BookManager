@@ -37,7 +37,12 @@ pub(super) struct Entry {
 pub(super) struct Playlist {
     pub enabled:bool,
     pub menu:bool,
-    pub choices:bool,
+    pub(super) choices: Option<SelectPopup<()>>,
+    pub(super) surface: Option<MenuMotion>,
+    pub(super) hovered: bool,
+    pub(super) opacity: Visibility,
+    pub(super) playing_since: Option<Instant>,
+    search: SelectSearch,
     pub suspended:bool,
     pub items:Vec<Entry>,
     pub current:Option<u64>,
@@ -56,7 +61,8 @@ pub(super) struct Playlist {
 impl Playlist {
     #[cfg(feature="visual-checks")]
     pub fn report(&self,o:Options)->Value {
-        json!({"enabled":self.enabled,"menu":self.menu,"choices":self.choices,"count":self.items.len(),
+        json!({"enabled":self.enabled,"menu":self.menu,"choices":self.cursor().is_some(),"count":self.items.len(),
+            "index":self.selected(),"cursor":self.cursor(),"animated":self.playing_since.is_some(),
             "playing":self.state==State::Playing,"state":format!("{:?}",self.state),"source":self.source,
             "request":self.request,"opts":o,"manual":self.paused,"suspended":self.suspended})
     }
@@ -65,7 +71,33 @@ impl Playlist {
         self.items.iter().find(|it|Some(it.track.id)==self.current)
     }
 
+    pub(super) fn selected(&self) -> usize {
+        self.items.iter().position(|it| Some(it.track.id) == self.current).unwrap_or(0)
+    }
+
+    pub(super) fn cursor(&self) -> Option<usize> {
+        self.choices.as_ref().filter(|p| !p.motion.closing).map(|p| p.cursor)
+    }
+
+    fn close_choices(&mut self) {
+        if let Some(menu) = &mut self.choices { menu.motion.advance(false, Instant::now()); }
+    }
+
+    pub(super) fn dismiss(&mut self) {
+        self.menu = false;
+        self.choices = None;
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn transitioning(&self) -> bool {
+        self.surface.as_ref().is_some_and(|p| p.running()) || self.opacity.running()
+            || self.choices.as_ref().is_some_and(|p| p.motion.running())
+    }
+
     fn reconcile(&mut self,list:Vec<Entry>,autoplay:bool) {
+        if self.choices.is_some() && !self.items.iter().map(|it| it.track.id).eq(list.iter().map(|it| it.track.id)) {
+            self.choices = None;
+        }
         let ids:HashSet<_>=list.iter().map(|it|it.track.id).collect();
         self.finished.retain(|id|ids.contains(id));
         self.items=list;
@@ -142,17 +174,100 @@ impl Playlist {
 }
 
 #[derive(Clone,Copy)]
-pub(super) enum Cmd {Menu,Choices,Select(u64),Play,Auto,Mute,Volume(i32)}
+pub(super) enum Cmd {Menu,Close,Choices,Select(u64),Play,Auto,Mute,Volume(i32)}
 
 impl Reader {
+    pub(super) fn close_tracks(&mut self, cx: &mut Context<Self>) {
+        self.soundtrack.close_choices();
+        cx.notify();
+    }
+
+    pub(super) fn choose_track(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let s = &mut self.soundtrack;
+        if !s.menu || s.suspended { return; }
+        if index != s.selected() && let Some(entry) = s.items.get(index) {
+            s.choose(entry.track.id);
+        }
+        s.close_choices();
+        self.controls.focus("cue-pick", w, cx);
+        cx.notify();
+    }
+
+    fn toggle_tracks(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let s = &mut self.soundtrack;
+        if !s.menu || s.suspended || s.items.is_empty() { return; }
+        let Some(anchor) = self.controls.bounds("cue-pick") else { return; };
+        self.controls.focus("cue-pick", w, cx);
+        if s.cursor().is_some() {
+            s.close_choices();
+        } else {
+            s.search = Default::default();
+            let labels = s.items.iter().map(|it| it.track.title.clone()).collect();
+            s.choices = Some(SelectPopup::new((), anchor, labels, s.selected(), s.items.len() - 1, w, cx));
+        }
+        cx.notify();
+    }
+
+    pub(super) fn sound_key(&mut self, e: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((name, _)) = self.controls.current(w) else { return false; };
+        if !matches!(name, "epub-audio" | "audio-close" | "cue-play" | "cue-pick" | "cue-auto" | "cue-mute" | "cue-volume") {
+            return false;
+        }
+        let key = e.keystroke.key.as_str();
+        let mods = e.keystroke.modifiers;
+        if key == "tab" && !mods.alt && !mods.platform && !mods.control {
+            self.soundtrack.close_choices();
+            if mods.shift { w.focus_prev(cx); } else { w.focus_next(cx); }
+            self.reveal_control(w, cx);
+        } else if self.soundtrack.cursor().is_some() {
+            match key {
+                "escape" | "f4" => self.soundtrack.close_choices(),
+                "up" if mods.alt => self.soundtrack.close_choices(),
+                // The select receives Enter and Space on key-up.
+                "space" | "enter" => {}
+                _ if !mods.platform && !mods.control => {
+                    if let Some(menu) = &mut self.soundtrack.choices { menu.navigate(key, w, cx); }
+                }
+                _ => {}
+            }
+        } else if key == "escape" {
+            self.soundtrack.dismiss();
+            if name != "epub-audio" { w.focus(&self.focus, cx); }
+        } else if name == "cue-pick" && !mods.platform && !mods.control {
+            if matches!(key, "f4" | "up" | "down") {
+                if !e.is_held { self.toggle_tracks(w, cx); }
+            } else if let Some(prefix) = self.soundtrack.search.typed(e, w, cx) {
+                let s = &self.soundtrack;
+                if let Some(i) = prefix.find(s.items.len(), Some(s.selected()), |i| &s.items[i].track.title) {
+                    self.choose_track(i, w, cx);
+                }
+            }
+        } else if name == "cue-volume" && let Some(o) = self.prefs.audio {
+            let current = (o.volume * 100.).round() as i32;
+            let next = match key {
+                "left" | "down" => current - 1,
+                "right" | "up" => current + 1,
+                "home" => 0,
+                "end" => 100,
+                "pageup" => current + 10,
+                "pagedown" => current - 10,
+                _ => return true,
+            }.clamp(0, 100);
+            if current != next { self.sound_cmd(Cmd::Volume(next), w, cx); }
+        }
+        cx.notify();
+        true
+    }
+
     pub(super) fn sound_cmd(&mut self,cmd:Cmd,w:&mut Window,cx:&mut Context<Self>) {
+        if matches!(cmd, Cmd::Choices) { return self.toggle_tracks(w, cx); }
         let Some(o)=&mut self.prefs.audio else {return;};
         let s=&mut self.soundtrack;
         if !s.enabled {return;}
-        if !matches!(cmd,Cmd::Choices) {s.choices=false;}
+        s.close_choices();
         match cmd {
-            Cmd::Menu=>s.menu= !s.menu,
-            Cmd::Choices=>s.choices= !s.choices,
+            Cmd::Menu if !s.menu => s.menu = true,
+            Cmd::Menu | Cmd::Close => s.dismiss(),
             Cmd::Select(id) if !s.suspended && s.items.iter().any(|it|it.track.id==id)=>s.start_or_pause(id),
             Cmd::Play if !s.suspended=>{
                 if let Some(id)=s.current {
@@ -170,7 +285,14 @@ impl Reader {
             _=>return,
         }
         if matches!(cmd,Cmd::Auto|Cmd::Mute) || matches!(cmd,Cmd::Volume(_)) && !matches!(self.drag,Some(Drag::Volume(..))) {self.save();}
-        w.focus(&self.focus,cx);
+        match cmd {
+            Cmd::Menu => self.controls.focus("epub-audio", w, cx),
+            Cmd::Play => self.controls.focus("cue-play", w, cx),
+            Cmd::Auto => self.controls.focus("cue-auto", w, cx),
+            Cmd::Mute => self.controls.focus("cue-mute", w, cx),
+            Cmd::Volume(_) => self.controls.focus("cue-volume", w, cx),
+            _ => w.focus(&self.focus, cx),
+        }
         cx.notify();
     }
 

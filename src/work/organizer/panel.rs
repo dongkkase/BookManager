@@ -158,13 +158,14 @@ impl Desk {
             });
             path = path.child(if columns.icon_menus { explain(action, title, c) } else { action });
         }
+        let can_use_folder = !mixed && names::action_folder_name(target).is_some();
         for (search,name,tip) in [(false,"Copy","저장 경로의 폴더명 복사"),(true,"Search","Everything에서 폴더명 검색")] {
             let idx = 2 * g + usize::from(search);
             let key = shell::BarButton::Archive("org-dir-op", idx);
             let t = self.bar_hover.amount(key);
             let node = action_icon(c, name, mix(c.muted, c.accent, t))
                 .bg(rgba((c.tint << 8) | (255. * t).round() as u32));
-            if mixed || names::folder(target).is_empty() { path = path.child(node.opacity(0.4)); }
+            if !can_use_folder { path = path.child(node.opacity(0.4)); }
             else {
                 let pick = click(node, ("org-dir-op", idx), cx, move |s, _, cx| s.organizer_clip(g, search, cx));
                 path = path.child(title_hint(self.bar_button(pick, key, cx), tip, c));

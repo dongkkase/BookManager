@@ -210,6 +210,7 @@ impl Desk {
                 .child(line(FILTERS[lib.filter].1, 13., 400., c.ink).flex_1())
                 .child(icon("ToolAngleDown", 12., c.ink));
             let filter = click(select, "writer-asset-filter", cx, move |d, w, cx| d.pop(menu, w, cx));
+            let filter = self.tool_select_input(filter, menu, cx);
             body = body.child(col().w_full().gap(px(8.)).flex_none().child(search)
                 .child(row().w_full().h(px(height + 2.)).gap(px(8.)).flex_none()
                     .child(filter)

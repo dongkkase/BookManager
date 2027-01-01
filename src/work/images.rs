@@ -231,20 +231,28 @@ pub(super) fn paste(cx:&App)->Result<Input> {
     anyhow::bail!("클립보드에서 이미지를 찾을 수 없습니다.")
 }
 
+fn cover_export_path(source: &Path, ext: &str) -> PathBuf {
+    let stem = source.file_stem().and_then(|name| name.to_str()).unwrap_or_default().trim();
+    let stem = if stem.is_empty() { "audiobook" } else { stem };
+    source.with_file_name(format!("{stem}-cover.{ext}"))
+}
+
 impl Desk {
-    pub(super) fn export_artwork(&mut self,asset:Candidate,w:&mut Window,cx:&mut Context<Self>) {
-        let ext=artwork::extension(asset.format());
-        let home=std::env::home_dir().unwrap_or_else(std::env::temp_dir);
-        let prompt=cx.prompt_for_new_path(&home,Some(&format!("cover.{ext}")));
-        cx.spawn_in(w,async move |view,cx|{
-            let Ok(Ok(Some(chosen)))=prompt.await else {return;};
-            let result=cx.background_executor().spawn(async move {
-                crate::columns::export::write_report(&chosen,ext,&asset.bytes()?)
-            }).await;
-            let _=view.update(cx,|s,cx|match result {
-                Ok(())=>s.message("표지 이미지를 저장했습니다.",cx),
-                Err(e)=>s.message(crate::interface::translated!("표지 내보내기 실패 · {}", crate::interface::tr(&e.to_string())),cx),
-            });
+    pub(super) fn export_artwork(&self, source: &Path, asset: Candidate, audio: bool, w: &mut Window, cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Self, Result<()>, &mut Context<Self>) + 'static) {
+        if self.automated { return; }
+        let ext = artwork::extension(asset.format());
+        let suggested = cover_export_path(source, ext);
+        let prompt = crate::popup::cover_file(audio, Some(suggested), w, cx);
+        cx.spawn_in(w, async move |view, cx| {
+            let result = match prompt.await {
+                Ok(Some(chosen)) => cx.background_executor().spawn(async move {
+                    crate::columns::export::write_report(&chosen, ext, &asset.bytes()?)
+                }).await,
+                Ok(None) => return,
+                Err(error) => Err(error),
+            };
+            let _ = view.update(cx, |s, cx| done(s, result, cx));
         }).detach();
     }
 }
@@ -272,6 +280,13 @@ mod tests {
         zip.finish()?;
         let version = crate::import::identity(&path)?.unwrap();
         Ok(Book { path, version })
+    }
+
+    #[::core::prelude::v1::test]
+    fn cover_export_keeps_the_source_folder_and_uses_the_image_extension() {
+        assert_eq!(cover_export_path(Path::new("서재/봄. 01권.mp3"), "jpg"), Path::new("서재/봄. 01권-cover.jpg"));
+        assert_eq!(cover_export_path(Path::new("선택/작품 2.epub"), "png"), Path::new("선택/작품 2-cover.png"));
+        assert_eq!(cover_export_path(Path::new("  sample  .cbz"), "webp"), Path::new("sample-cover.webp"));
     }
 
     #[::core::prelude::v1::test]

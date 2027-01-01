@@ -53,6 +53,8 @@ impl Check {
                 && matches!(&_reader.drag, Some(Drag::Setting(change)) if change.option.read(&_reader.prefs) != change.value))
                 || crate::style::scroll::moving(_cx) || motion.lookup.running()
                 || _reader.voice.dropdown.as_ref().is_some_and(|p| p.motion.running())
+                || _reader.scroller.menu.as_ref().is_some_and(|p| p.motion.running())
+                || _reader.soundtrack.transitioning()
                 || (self.stage.starts_with("snapshot-") || self.stage.starts_with("viewer-"))
                     && (motion.side.running() || motion.settings_slide.running() || motion.slide.running()
                         || motion.menus.running() || motion.buttons.running()
@@ -111,6 +113,7 @@ impl Reader {
                     "dismiss" | "close-editor" | "lookup-go" | "help" | "help-tab" | "find" | "nav-tab" | "nav-entry" | "remove" | "mark" | "close-panel" | "setting-mode" | "background-kind" | "background" | "theme" | "turn" | "paper-select"
                     | "paper" | "font-select" | "typeface" | "reset-zoom" | "settings" | "bookmark" | "bookmark-menu" | "remove-bookmark" | "comic-single" | "zoom-menu" | "collapse"
                     | "epub-link" | "epub-site" | "epub-toggle" | "epub-sound"
+                    | "epub-audio" | "cue-play" | "cue-pick" | "cue-auto" | "cue-mute" | "audio-close"
                     | "epub-illustration" | "epub-photo-close" | "epub-photo-fit" | "epub-photo-minus" | "epub-photo-plus"
                     | "role-field" | "role-adv" | "role-on" | "role-clear" | "style-reset" | "effects" | "fx-soften"
                     | "speech" | "tts-rate" | "tts-voices" | "tts-auto" | "tts-close" | "voice-select" | "voice-manage" | "tts-styles"
@@ -127,11 +130,11 @@ impl Reader {
                     "shift-up", "shift-down", "shift-pageup", "shift-pagedown",
                     "2", "ctrl-2", "alt-s", "7", "8", "9", "0", "-", "=", "l", "end", "home",
                     "escape", "enter", "space"];
-                let style_keys = ["a", "f4", "alt-up", "alt-down"].into_iter()
-                    .filter(|_| self.controls.current(w).is_some_and(|(id, _)| id == "role-field"));
-                if let Some(key) = allowed.into_iter().chain(style_keys).find(|&k| k == key)
-                    && (key != "escape" || self.panel != Panel::None || self.voice.open || self.facing.menu.is_some()
-                        || self.interaction.modal() || self.scrolling() && (self.scroller.menu.is_some()
+                let select_keys = ["a", "t", "f4", "alt-up", "alt-down"].into_iter()
+                    .filter(|_| self.controls.current(w).is_some_and(|(id, _)| matches!(id, "role-field" | "scroll-field" | "cue-pick")));
+                if let Some(key) = allowed.into_iter().chain(select_keys).find(|&k| k == key)
+                    && (key != "escape" || self.panel != Panel::None || self.voice.open || self.facing.menu.is_some() || self.soundtrack.menu
+                        || self.interaction.modal() || self.scrolling() && (self.scroller.active_menu().is_some()
                             || self.scroller.editing.is_some() || self.scroller.auto))
                     && (!matches!(key, "enter" | "space") || button || submit || removed || self.panel == Panel::BookmarkEditor || key == "space" && !self.voice.open) {
                     if key == "escape" && self.interaction.photo.is_some() {
@@ -912,6 +915,10 @@ impl Reader {
             }));
             report["controlY"] = json!(self.controls.current(_w).map(|(_, r)| f32::from(r.center().y) - self.titlebar));
             report["controlX"] = json!(self.controls.current(_w).map(|(_, r)| f32::from(r.center().x)));
+            report["controlLeft"] = json!(self.controls.current(_w).map(|(_, r)| f32::from(r.left())));
+            report["scrollMenuBounds"] = json!(self.scroller.menu.as_ref().map(|p| p.position(_w)));
+            report["sound"] = self.soundtrack.report(self.prefs.audio.unwrap_or_default());
+            report["trackBounds"] = json!(self.soundtrack.choices.as_ref().map(|p| p.position(_w)));
             report["panelY"] = json!(f32::from(self.scroll_for(self.panel).offset().y));
             report["sides"] = json!({
                 "left": self.sides.navigation != Panel::None, "right": self.sides.settings,
@@ -982,7 +989,10 @@ impl Reader {
         report["navigationArt"] = json!(self.navigation_art.is_some());
         report["amountEditing"] = json!(self.scroller.editing.is_some());
         report["keyboardAmount"] = json!(self.prefs.keyboard);
-        report["scrollMenu"] = json!(self.scroller.menu.is_some());
+        report["scrollMenu"] = json!(self.scroller.active_menu().is_some());
+        report["scrollWheel"] = json!(self.prefs.wheel);
+        report["scrollSeconds"] = json!(self.prefs.auto_seconds);
+        report["scrollCursor"] = json!(self.scroller.menu.as_ref().filter(|p| !p.motion.closing).map(|p| p.cursor));
         report["toolbarHeight"] = json!(self.top());
         report["peek"] = json!(self.peek);
         report["zoomMenu"] = json!(self.panel == Panel::Zoom);

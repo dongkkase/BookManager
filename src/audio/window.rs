@@ -39,6 +39,7 @@ pub(super) struct Panel {
     pub controls:Controls,
     pub(super) buttons: controls::Buttons,
     pub choice: Option<controls::Popup>,
+    pub select_search: crate::style::SelectSearch,
     pub cursor:usize,
     player_cursor: Option<usize>,
     pub queue_focus:FocusHandle,
@@ -99,6 +100,7 @@ impl Desk {
                 Panel{confirming:false,return_focus:None,placeholder,cursor:now.playlist.index,player_cursor:None,now,c,sheet:Sheet::None,queue:Default::default(),
                     backdrop: Default::default(),list:Default::default(),
                     buttons: Default::default(),controls:Controls::default(),choice:None,queue_focus:cx.focus_handle().tab_stop(true),
+                    select_search: Default::default(),
                     dialog_focus:cx.focus_handle().tab_stop(true),page:ScrollHandle::new(),scrollbar:None,mark_focus:None,removed_mark:None,
                     settings:ScrollHandle::new(),drag:None,main,focus}
             })

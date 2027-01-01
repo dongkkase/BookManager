@@ -55,7 +55,7 @@ impl Menu {
             Self::Note(_)|
             Self::Rating(_)|Self::DeleteNote(_)|Self::NoteExport|Self::CopyNote|Self::ImportNotes|Self::ClearDuplicates|
             Self::Duplicates|Self::FileCheck|Self::Rename|Self::MoveFiles|Self::DeleteFiles|Self::GoTo|
-            Self::ClearHistory)
+            Self::ClearHistory|Self::ToolReceive)
     }
 }
 

@@ -9,10 +9,15 @@ use crate::{
 use anyhow::{Context,Result,ensure};
 use std::{collections::{HashMap,HashSet},path::{Path,PathBuf}};
 
+pub(super) enum ArchiveOutput {
+    Saved { source: PathBuf, path: PathBuf },
+    Kept(PathBuf),
+}
+
 pub struct ResultSet {
     pub changed:Vec<(usize,Source)>,
     pub skipped:usize,
-    pub(super) outputs:Vec<(PathBuf,bool)>,
+    pub(super) outputs:Vec<ArchiveOutput>,
     pub modified:usize,
     pub webp:usize,
     pub map:Remap,
@@ -26,13 +31,16 @@ impl ResultSet {
     }
 
     pub fn metadata_paths(&self,include_unchanged:bool)->Vec<PathBuf> {
-        self.outputs.iter().filter(|(_,changed)|*changed || include_unchanged).map(|(path,_)|path.clone()).collect()
+        self.outputs.iter().filter_map(|item| match item {
+            ArchiveOutput::Saved { path, .. } => Some(path.clone()),
+            ArchiveOutput::Kept(path) => include_unchanged.then(|| path.clone()),
+        }).collect()
     }
 
     fn keep(&mut self,path:PathBuf,log:&mut [history::Record]) {
         self.skipped+=1;
         if let Some(last)=log.last_mut() {last.skipped=true;}
-        self.outputs.push((path,false));
+        self.outputs.push(ArchiveOutput::Kept(path));
     }
 }
 
@@ -90,7 +98,7 @@ pub fn run(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
     let failed=history::finish(records,result.is_ok(),p);
     match result {
         Ok(mut state)=>{state.log_warning=failed;Ok(state)}
-        Err(e) if failed=>anyhow::bail!("{e} · 작업 로그를 저장하지 못했습니다."),
+        Err(e) if failed=>anyhow::bail!("{e:#} · 작업 로그를 저장하지 못했습니다."),
         Err(e)=>Err(e),
     }
 }
@@ -98,6 +106,7 @@ pub fn run(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
 fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,root:&Path,p:&Progress,
     records:&mut Vec<history::Record>)->Result<ResultSet> {
     ensure!(!files.is_empty(),"체크한 파일이 없습니다.");
+    Batch::journal(root)?;
     let mut results=ResultSet{changed:vec![],skipped:0,outputs:vec![],modified:0,webp:0,map:Remap::default(),warning:false,log_warning:false};
     let mut batch=Batch::default();
     // The legacy ZIP-in-CBR choice only applies to this confirmed run.
@@ -152,7 +161,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
         next.pages.optimize=file.pages.optimize;
         next.pages.strip=file.pages.strip;
         keep.insert(dest.clone(),next.stamp.clone());
-        results.outputs.push((dest.clone(),true));
+        results.outputs.push(ArchiveOutput::Saved { source: path.clone(), path: dest.clone() });
         results.changed.push((*index,next));
         results.modified+=stats.changed;
         results.webp+=stats.webp;
@@ -161,6 +170,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
         p.archive_file(&current, i, files.len(), true);
     }
     if batch.outputs.is_empty() {ensure!(p.finish(),"작업 중단");return Ok(results);}
+    p.archive_saving();
     results.map=link.publish(root,batch,p,|_|Ok(()))?;
     let mut refresh=Vec::new();
     for (_,f) in &mut results.changed {

@@ -19,7 +19,7 @@ impl Desk{
                         }
                         Ok(())
                     })
-                }, |_, _, _, _| {});
+                }, Self::on_success(|_, _, _, _| {}));
             }
             "tab" | "space" => return Some(Keystroke::parse_with_os(op, OperatingSystem::Mac).unwrap()),
             "release" => self.stop_work(),
@@ -102,6 +102,26 @@ impl Desk{
                     "겨울. 숲에서 만난 여우와 여름 바다 산책 · The journey across the ocean (완전판) 아주오래전부터계속이어지는아무띄어쓰기도없는여러줄짜리긴파일명새벽길따라서다시마을로돌아가는여우의마지막이야기와부록 001.cbz"
                 } else { "00 씨앗 여행 01권.cbz" };
                 job.signal.archive_file(name, 38, 100, false);
+                job.panel.update(cx, |panel, cx| panel.sync_probe(w, cx));
+            }
+            "move-check" | "move-copy" | "move-verify" | "move-place" | "move-index" | "move-refresh" => {
+                let job = self.work.job.as_ref().unwrap();
+                let p = &job.signal;
+                let name = "Sample.epub";
+                match action {
+                    "move-check" => {
+                        p.library_move("서재 A".into(), 4);
+                        p.mark("변경 전 확인", name, 1, 5);
+                    }
+                    "move-copy" => {
+                        p.move_copy(1);
+                        p.mark("다른 디스크로 복사", name, 512, 1024);
+                    }
+                    "move-verify" => p.mark("복사 내용 확인", name, 512, 1024),
+                    "move-place" => p.mark("새 경로 적용", name, 2, 4),
+                    "move-index" => p.mark("이력 및 서재 저장", "", 5, 5),
+                    _ => p.mark("목록 갱신 중...", "", 0, 0),
+                }
                 job.panel.update(cx, |panel, cx| panel.sync_probe(w, cx));
             }
             "index"|"indexed"|"metadata"|"placeholder"|"card"|"broken"|"wait"|"empty"|"download"=>{

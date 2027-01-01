@@ -107,14 +107,7 @@ impl Reader {
         };
         let closing = popup.motion.closing;
         let scroll = popup.scroll.clone();
-        let before = (scroll.bounds().size, scroll.max_offset(), scroll.offset());
-        let entity = cx.entity_id();
-        let list = list.child(self.list_scrollbar(&scroll, None, cx))
-            .on_children_prepainted(move |_, w, _| {
-                if before != (scroll.bounds().size, scroll.max_offset(), scroll.offset()) {
-                    w.on_next_frame(move |_, cx| cx.notify(entity));
-                }
-            });
+        let list = self.select_with_scrollbar(list, scroll, cx);
         if closing { return Some(list); }
         Some(list.on_mouse_down_out(cx.listener(move |s, e: &gpui::MouseDownEvent, _, cx| {
             if !anchor.inset(px(-1.)).contains(&e.position) { s.close_style_menu(cx); }

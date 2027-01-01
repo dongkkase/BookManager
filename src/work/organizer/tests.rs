@@ -3,6 +3,17 @@ use anyhow::Result;
 use std::{fs,io::{Cursor,Write}};
 use zip::{ZipWriter,write::SimpleFileOptions};
 
+#[test]
+fn output_folder_actions_keep_the_final_name_and_skip_roots_and_dots() {
+    use super::names::action_folder_name;
+    for raw in ["", " ", "/", r"C:\", "c:/", ".", "..", r"D:\Books\.", "/books/..//"] {
+        assert_eq!(action_folder_name(Path::new(raw)), None, "{raw}");
+    }
+    for raw in [r"D:\Books\(미완) 모험★ #1\", "/책/(미완) 모험★ #1///", r"D:/Books\ (미완) 모험★ #1 /"] {
+        assert_eq!(action_folder_name(Path::new(raw)), Some("(미완) 모험★ #1"));
+    }
+}
+
 fn zipped(entries:&[(&str,&[u8])])->Result<Vec<u8>> {
     let mut writer=ZipWriter::new(Cursor::new(Vec::new()));
     for (name,bytes) in entries {
@@ -979,6 +990,34 @@ fn retained_queue_rechecks_a_moved_or_replaced_source_before_staging() -> Result
 }
 
 #[test]
+fn split_nested_zip_with_korean_unicode_paths_keeps_both_pages() -> Result<()> {
+    use super::engine::{Input, build};
+    use crate::{files::output::Batch as Outputs, publication::packed::rewrite::tests::mapped_zip, work::renamer::Options};
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let first = mapped_zip(b"1\xb1\xc7.jpg", "1권.jpg", Some("1권.jpg"))?;
+    let second = mapped_zip(b"pages/2\xb1\xc7.jpg", "pages/2권.jpg", Some("pages/2권.jpg"))?;
+    let file = source(&dir, "모험 1~2권.zip", &[("모험 02권.zip", &second), ("모험 01권.zip", &first)])?;
+    let original = fs::read(&file.path)?;
+    let paths = file.org.volumes.iter().map(|volume| dir.join(volume.proposed("cbz"))).collect();
+    let item = Input { file, paths };
+    let mut batch = Outputs::default();
+    let progress = Progress::default();
+    let options = Options { flatten: true, format: "cbz".into(), ..Default::default() };
+    assert!(build(&item, &options, &mut batch, &progress)?);
+    let profile = dir.join("profile");
+    batch.check(&[&profile])?;
+    assert!(!batch.publish(&profile, &progress, |_| Ok(()))?);
+    for i in 1..=2 {
+        let mut book = zip::ZipArchive::new(fs::File::open(dir.join(format!("모험 {i:02}권.cbz")))?)?;
+        assert_eq!(book.len(), 1);
+        assert_eq!(std::io::read_to_string(book.by_name(&format!("{i}권.jpg"))?)?, "page");
+    }
+    assert_eq!(fs::read(&item.file.path)?, original);
+    Ok(())
+}
+
+#[test]
 fn split_many_volumes_keeps_each_page_with_its_owner_and_the_archive_comment() -> Result<()> {
     use super::engine::{Input, build};
     use crate::{files::output::Batch as Outputs, work::renamer::Options};
@@ -1122,6 +1161,112 @@ fn flatten_continues_after_collisions_and_preserves_the_incoming_spelling() -> R
     assert_eq!(output.len(), 2000);
     assert_eq!(output[1999].name, "01_1999.png");
     Ok(())
+}
+
+#[test]
+fn organizer_replaces_an_archive_in_place_with_verified_lossless_webp_and_keeps_the_backup() -> Result<()> {
+    use super::engine::{Input, prepare};
+    use crate::work::{renamer::Options, results::Outcome};
+    use image::{ImageEncoder, Rgba, RgbaImage, codecs::png::{CompressionType, FilterType, PngEncoder}};
+    use std::io::Read;
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path().canonicalize()?;
+    let image = RgbaImage::from_fn(157, 113, |x, y| Rgba([
+        (x * 4 + y * 11) as u8, (y * 2 + 23) as u8, (x * 15 + y * 7) as u8, 255,
+    ]));
+    let mut png = Vec::new();
+    PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::NoFilter)
+        .write_image(image.as_raw(), image.width(), image.height(), image::ExtendedColorType::Rgba8)?;
+    let name = "모험★ 01권.zip";
+    let xml = b"<ComicInfo><Number>1</Number></ComicInfo>";
+    let file = source(&dir, name, &[("pages/01.png", &png), ("pages/ComicInfo.xml", xml)])?;
+    let path = file.path.clone();
+    let before = fs::read(&path)?;
+    let input = Input { file, paths: vec![path.clone()] };
+    let opts = Options { flatten: true, webp: true, quality: 100, backup: true, ..Default::default() };
+    let progress = Progress::default();
+    let (batch, result) = prepare(&[input], &opts, &progress, &mut vec![])?;
+    assert!(result.failed.is_empty(), "{:?}", result.failed);
+    assert_eq!(fs::read(&path)?, before);
+    batch.check(&[])?;
+    assert!(!batch.publish(&dir.join("profile"), &progress, |_| Ok(()))?);
+    assert_eq!(fs::read(dir.join("bak").join(name))?, before);
+    let mut archive = zip::ZipArchive::new(fs::File::open(&path)?)?;
+    assert_eq!(archive.len(), 2);
+    let mut page = Vec::new();
+    archive.by_name("01.webp")?.read_to_end(&mut page)?;
+    assert!(page.len() < png.len());
+    assert_eq!(image::guess_format(&page)?, image::ImageFormat::WebP);
+    assert_eq!(image::load_from_memory(&page)?.into_rgba8(), image);
+    assert_eq!(std::io::read_to_string(archive.by_name("ComicInfo.xml")?)?.as_bytes(), xml);
+    let report = super::dialogs::report(Ok(result), std::slice::from_ref(&path), false);
+    assert_eq!(report.entries[0].kind, Outcome::Saved);
+    assert_eq!(report.next.unwrap().1, [path]);
+    Ok(())
+}
+
+#[test]
+fn organizer_keeps_all_volumes_of_a_failed_source_out_of_a_mixed_commit() -> Result<()> {
+    use super::engine::{Input, prepare};
+    use crate::work::{renamer::Options, results::Outcome};
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let other = dir.join("다른 원본");
+    fs::create_dir(&other)?;
+    let page = zipped(&[("01.png", b"page")])?;
+    let bad = source(&other, "묶음.zip", &[("1.zip", &page), ("2.zip", &page)])?;
+    let good = source(&dir, "모험 03권.zip", &[("nested/image.png", b"good")])?;
+    let original = fs::read(&bad.path)?;
+    let before = fs::read(&good.path)?;
+    let sources = vec![bad.path.clone(), good.path.clone()];
+    fs::write(other.join("bak"), b"keep")?;
+    let excluded = dir.join("실패한 권");
+    let saved = dir.join("성공/모험 03권.cbz");
+    let inputs = [
+        Input { file: bad, paths: vec![excluded.join("01.cbz"), excluded.join("02.cbz")] },
+        Input { file: good, paths: vec![saved.clone()] },
+    ];
+    let opts = Options { flatten: true, logging: true, format: "cbz".into(), max_threads: 2, ..Default::default() };
+    let progress = Progress::default();
+    let mut records = Vec::new();
+    let (batch, result) = prepare(&inputs, &opts, &progress, &mut records)?;
+    assert_eq!(records.len(), 2);
+    assert!(records[0].failed && !records[1].failed);
+    assert_eq!(batch.outputs.len(), 1);
+    assert_eq!(result.outputs, std::slice::from_ref(&saved));
+    assert_eq!(result.failed.len(), 1);
+    assert!(result.failed[&sources[0]].contains("백업"));
+    assert!(!excluded.exists());
+    batch.check(&[])?;
+    assert!(!batch.publish(&dir.join("profile"), &progress, |_| Ok(()))?);
+    assert_eq!(fs::read(&sources[0])?, original);
+    assert_eq!(fs::read(other.join("bak"))?, b"keep");
+    assert!(!sources[1].exists());
+    assert_eq!(fs::read(dir.join("bak/모험 03권.zip"))?, before);
+    let mut archive = zip::ZipArchive::new(fs::File::open(&saved)?)?;
+    assert_eq!(std::io::read_to_string(archive.by_name("image.png")?)?, "good");
+    let report = super::dialogs::report(Ok(result), &sources, false);
+    assert_eq!(report.entries[0].kind, Outcome::Error);
+    assert_eq!(report.entries[1].kind, Outcome::Saved);
+    assert_eq!(report.next.unwrap().1, [saved]);
+    Ok(())
+}
+
+#[test]
+fn organizer_aborted_publication_has_no_outputs_and_keeps_the_reason() {
+    use crate::work::results::Outcome;
+    let sources = ["먼저.zip".into(), "다음.zip".into()];
+    for cancelled in [false, true] {
+        let failure = anyhow::anyhow!("파일 사용 중").context("결과 파일 저장 실패");
+        let report = super::dialogs::report(Err(failure), &sources, cancelled);
+        assert_eq!(report.cancelled, cancelled);
+        assert!(report.next.is_none());
+        assert_eq!(report.entries.len(), sources.len());
+        for entry in report.entries.iter() {
+            assert_eq!(entry.kind, if cancelled { Outcome::Skipped } else { Outcome::Error });
+            assert!(entry.detail.contains("파일 사용 중"));
+        }
+    }
 }
 
 #[test]

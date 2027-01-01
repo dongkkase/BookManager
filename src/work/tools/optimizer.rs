@@ -47,7 +47,6 @@ use crate::work::results::{LogEntry, Outcome, Report};
 
 pub(super) struct Optimizer {
     pub(super) paths:Vec<PathBuf>,
-    pub(super) offer:Option<Vec<PathBuf>>,
     rules:Rules,
     previous:Option<Rules>,
     stale:bool,
@@ -91,7 +90,7 @@ impl Optimizer {
             cx.notify();
         }).detach();
         cx.observe(&edit,|_,_,cx|cx.notify()).detach();
-        Self{paths:vec![],offer:None,rules:Rules::default(),previous:None,stale:false,list:Default::default(),groups:vec![],
+        Self{paths:vec![],rules:Rules::default(),previous:None,stale:false,list:Default::default(),groups:vec![],
             folded:HashSet::new(),ignored:HashSet::new(),lines:vec![],checked:0,ready:0,page:0,active:None,
             removed: layout::RowGap::default(), page_origin: cx.focus_handle().tab_stop(false),
             scroll: ScrollHandle::new(), table_focus: cx.focus_handle().tab_stop(true), edit_origin: cx.focus_handle().tab_stop(false), custom, edit, undo: None, report: None, undo_notice: None,
@@ -110,7 +109,6 @@ impl Optimizer {
         self.editing = None;
         self.scroll = ScrollHandle::new();
         self.paths.clear();
-        self.offer=None;
         self.previous=None;
         self.stale=false;
         self.list=Listing::default();
@@ -279,11 +277,7 @@ impl Desk {
     pub(super) fn optimizer_intake(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
         let paths=intake::unique(launch.paths,true);
         if paths.is_empty() {self.message("검사할 폴더나 파일을 선택하세요.",cx);return;}
-        let tool=&mut self.work.tools.optimizer;
-        if launch.folder && !tool.paths.is_empty() {
-            tool.offer=Some(paths);
-            self.pop(Menu::ToolReceive,w,cx);
-        } else {self.start_name_scan(paths,launch.replace,w,cx);}
+        self.start_name_scan(paths,launch.replace,w,cx);
     }
 
     fn start_name_scan(&mut self,paths:Vec<PathBuf>,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
@@ -320,10 +314,4 @@ impl Desk {
         });
     }
 
-    pub(super) fn receive_name_paths(&mut self,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if let Some(paths)=self.work.tools.optimizer.offer.take() {
-            self.dismiss_tool_menu(w,cx);
-            self.start_name_scan(paths,replace,w,cx);
-        }
-    }
 }

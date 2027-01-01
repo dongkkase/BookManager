@@ -37,9 +37,41 @@ fn put(bytes: &mut [u8], at: usize, value: u64) -> Result<()> {
 
 struct Record {
     name: String,
+    unicode_path: bool,
     header: Vec<u8>,
     local: u64,
     end: u64,
+}
+
+fn take_extra<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8]> {
+    ensure!(bytes.len() >= 4, "압축 파일의 확장 정보가 잘렸습니다.");
+    let len = 4 + word(bytes, 2);
+    ensure!(len <= bytes.len(), "압축 파일의 확장 크기가 다릅니다.");
+    let (field, rest) = bytes.split_at(len);
+    *bytes = rest;
+    Ok(field)
+}
+
+// zip 4 replaces name_raw() with the UTF-8 payload of the Info-ZIP Unicode
+// Path field. The two on-disk headers still carry the original filename.
+fn unicode_path<'a>(raw: &[u8], mut extra: &'a [u8]) -> Result<Option<&'a [u8]>> {
+    let mut path = None;
+    while !extra.is_empty() {
+        let field = take_extra(&mut extra)?;
+        if word(field, 0) != 0x7075 { continue; }
+        let mut crc = Crc::new();
+        crc.update(raw);
+        ensure!(path.is_none() && field.len() > 9 && field[4] == 1 && long(field, 5) == u64::from(crc.sum()),
+            "ZIP 항목의 경로가 일치하지 않습니다.");
+        path = Some(&field[9..]);
+    }
+    Ok(path)
+}
+
+fn safe_relative_path(name: &[u8]) -> bool {
+    let path = name.strip_suffix(b"/").or_else(|| name.strip_suffix(b"\\")).unwrap_or(name);
+    !path.contains(&0) && !path.contains(&b':')
+        && path.split(|&b| matches!(b, b'/' | b'\\')).all(|part| !matches!(part, b"" | b"." | b".."))
 }
 
 fn directory(file: &mut File, zip: &mut ZipArchive<File>) -> Result<(Vec<Record>, Vec<u8>)> {
@@ -63,8 +95,18 @@ fn directory(file: &mut File, zip: &mut ZipArchive<File>) -> Result<(Vec<Record>
             "압축 항목이 암호화됐거나 중앙 디렉터리가 일치하지 않습니다.");
         header.resize(len,0);
         file.read_exact(&mut header[46..])?;
-        ensure!(item.name_raw() == &header[46..46+n], "ZIP 항목의 경로가 일치하지 않습니다.");
-        records.push(Record { name: item.name().to_owned(), header, local: item.header_start(), end: 0 });
+        let raw = &header[46..46+n];
+        let mapped = item.name_raw() != raw;
+        if mapped {
+            let extra = &header[46+n..46+n+word(&header,30)];
+            let decoded = item.name().as_bytes();
+            ensure!(word(&header,8) & 0x800 == 0 && decoded == item.name_raw()
+                && unicode_path(raw, extra)? == Some(decoded)
+                && safe_relative_path(raw) && safe_relative_path(decoded)
+                && matches!(raw.last(), Some(b'/' | b'\\')) == item.is_dir(),
+                "ZIP 항목의 경로가 일치하지 않습니다.");
+        }
+        records.push(Record { name: item.name().to_owned(), unicode_path: mapped, header, local: item.header_start(), end: 0 });
     }
     let footer_start = file.stream_position()?;
     let mut tail = Vec::new();
@@ -89,6 +131,12 @@ fn directory(file: &mut File, zip: &mut ZipArchive<File>) -> Result<(Vec<Record>
         ensure!(local.starts_with(b"PK\x03\x04") && n == word(header,28)
             && name == header[46..46+n] && local[6..10] == header[8..12] && data_end <= limit,
             "압축 파일의 내부 경로나 범위가 잘못됐습니다.");
+        if entry.unicode_path && word(&local,28) > 0 {
+            let mut extra = vec![0; word(&local,28)];
+            file.read_exact(&mut extra)?;
+            ensure!(unicode_path(&name, &extra)?.is_none_or(|path| path == entry.name.as_bytes()),
+                "ZIP 항목의 경로가 일치하지 않습니다.");
+        }
         if word(&local,6) & 8 == 0 {
             ensure!(local[14..26] == header[16..28], "ZIP 항목의 크기가 다릅니다.");
         } else {

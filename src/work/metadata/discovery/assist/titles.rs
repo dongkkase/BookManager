@@ -10,6 +10,7 @@ pub(in crate::work::metadata::discovery) struct Titles {
     focused: bool,
     references: usize,
     scroll: ScrollHandle,
+    highlights: Vec<style::SelectionHighlight>,
 }
 
 impl Titles {
@@ -19,6 +20,17 @@ impl Titles {
 
     pub(in crate::work::metadata::discovery) fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+
+    pub(in crate::work::metadata::discovery) fn highlight(&mut self, reduced: bool, w: &Window) {
+        if self.query.is_none() {
+            self.highlights.clear();
+            return;
+        }
+        self.highlights.resize_with(self.items.len(), Default::default);
+        for (index, item) in self.highlights.iter_mut().enumerate() {
+            item.update(index == self.selected, reduced, w);
+        }
     }
 
     pub(in crate::work::metadata::discovery) fn tip(&self) -> String {
@@ -75,26 +87,32 @@ impl Desk {
     }
 
     fn set_candidate(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let button = self.result_button_focused("cover-candidate", w);
         let state = &mut self.work.metadata;
         let titles = &mut state.explorer.titles;
         let Some(candidate) = titles.items.get(i) else { return; };
         titles.query = None;
         state.dialog_query.update(cx, |input,cx|input.set(&candidate.title,w,cx));
         self.discover(1,false,w,cx);
+        if button { self.keys.focus_dialog_root(w, cx); }
         cx.notify();
     }
 
     pub(in crate::work::metadata::discovery) fn assist_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let state = &mut self.work.metadata;
         let Some(v) = &state.explorer.session else { return false; };
-        if v.assist.confirm.is_some() || v.assist.busy { return matches!(key,"up"|"down"|"enter"|"s"|"c"|"x"); }
+        if v.assist.confirm.is_some() || v.assist.running.is_some() { return matches!(key,"up"|"down"|"enter"|"s"|"c"|"x"); }
         let titles = &mut state.explorer.titles;
         if titles.query.is_none() || titles.is_empty() { return false; }
+        // Once Tab reaches a button, arrows navigate the search results.
+        // Enter and Space activate that button independently of the input's cursor.
+        let field = state.dialog_query.focus_handle(cx).is_focused(w);
+        if !field && key != "escape" { return false; }
         match key {
             "escape" => {
                 titles.query = None;
-                titles.focused = true;
-                state.dialog_query.focus_handle(cx).focus(w,cx);
+                titles.focused = field;
+                if !field { self.keys.focus_dialog_root(w, cx); }
             }
             "up" | "down" => {
                 let len = titles.items.len();
@@ -117,20 +135,24 @@ impl Desk {
         let c = self.c;
         let mut menu = col().absolute().top(relative(1.)).mt(px(5.)).left(px(-1.)).right(px(-1.))
             .max_h(px((self.height * 0.36).min(320.))).p(px(5.)).border_1().border_color(rgb(c.edge))
-            .rounded(c.card_radius().min(px(16.))).bg(rgb(c.card)).shadow(dropdown_shadow())
+            .rounded(c.card_radius_or(10.).min(px(16.))).bg(rgb(c.card)).shadow(dropdown_shadow())
             .id("cover-title-options").occlude().overflow_y_scroll().smooth_scroll(&titles.scroll);
         for (i, candidate) in titles.items.iter().enumerate() {
-            let active = titles.selected == i;
-            let option = row().w_full().flex_none().min_h(px(interface::row_height(35.))).rounded(px(6.))
-                .px(px(10.)).py(px(6.)).gap(px(10.)).when(active, |n|n.bg(rgb(c.tint)))
-                .child(line(candidate.kind,11.,900.,c.accent).w(px(52.)).flex_none())
-                .child(line(candidate.title.clone(),12.5,560.,if active {c.accent} else {c.ink}).min_w_0().flex_1())
+            let active = titles.highlights[i].amount;
+            let title_size = interface::size(13.) - 0.5;
+            let small = px(interface::size(11.) * 1.25);
+            let option = row().w_full().flex_none().min_h(px(interface::size(28.).max(35.))).rounded(px(6.))
+                .px(px(10.)).py(px(6.)).gap(px(10.)).bg(rgb(mix(c.card, c.tint, active)))
+                .child(line(candidate.kind,11.,900.,c.accent).line_height(small).w(px(52.)).flex_none())
+                .child(line(candidate.title.clone(),12.5,700.,mix(c.ink, c.accent, active))
+                    .text_size(px(title_size)).line_height(px(title_size * 1.25)).min_w_0().flex_1())
                 .when(!candidate.author.is_empty(), |n|n.child(line(format!("({})",candidate.author),11.,560.,c.muted)
-                    .max_w(relative(0.36))));
+                    .line_height(small).max_w(relative(0.36))));
             menu = menu.child(click(option,("cover-candidate",i),cx,move|s,w,cx|s.set_candidate(i,w,cx))
-                .on_mouse_move(cx.listener(move|s,_,_,cx|{
+                .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+                .on_hover(cx.listener(move|s,over: &bool,_,cx|{
                     let titles = &mut s.work.metadata.explorer.titles;
-                    if i < titles.items.len() && titles.selected != i {
+                    if *over && i < titles.items.len() && titles.selected != i {
                         titles.selected = i;
                         cx.notify();
                     }

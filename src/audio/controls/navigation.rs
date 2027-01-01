@@ -9,6 +9,10 @@ pub(in crate::audio) enum Choice {
 }
 
 impl Choice {
+    pub(in crate::audio) fn from_control(active: &str) -> Option<Self> {
+        [Self::Speed, Self::Back, Self::Forward].into_iter().find(|field| field.name() == active)
+    }
+
     pub(in crate::audio) fn name(self) -> &'static str {
         match self {
             Self::Back => "skip-back",
@@ -26,11 +30,11 @@ impl Choice {
         SKIPS.iter().position(|&s| s == seconds).unwrap_or(0)
     }
 
-    pub(super) fn len(self) -> usize {
+    pub(in crate::audio) fn len(self) -> usize {
         if self == Self::Speed { SPEEDS.len() } else { SKIPS.len() }
     }
 
-    pub(super) fn label(self, i: usize) -> String {
+    pub(in crate::audio) fn label(self, i: usize) -> String {
         if self == Self::Speed { format!("{}×", SPEEDS[i]) } else { format!("{}s", SKIPS[i]) }
     }
 

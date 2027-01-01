@@ -330,7 +330,8 @@ impl Drop for Writer {
 
 #[derive(Clone,PartialEq,Eq)]
 pub struct Origin {
-    pub(super) book: std::sync::Arc<str>,
+    pub(crate) book: std::sync::Arc<str>,
+    pub(crate) source_id: Option<Box<str>>,
     raw: std::sync::Arc<str>,
     revision: i64,
     pub(super) index: usize,
@@ -426,7 +427,10 @@ pub fn apply(lib: &mut Library) -> Result<()> {
                         page:item["pageIndex"].as_u64().unwrap_or_default().min(999999) as u32 + 1,
                         date:crate::notes::day(timestamp), created_at, timestamp,
                         bookmark:field=="bookmarks", color:color("color").unwrap_or_default(), marker_color:color("markerColor"),
-                        stored:Some(Origin { book:book.clone(), raw:raw.clone(), revision, index }),
+                        stored:Some(Origin {
+                            book:book.clone(), raw:raw.clone(), revision, index,
+                            source_id:item["sourceId"].as_str().map(Into::into),
+                        }),
                     }));
                 }
             }
@@ -499,7 +503,7 @@ mod removal_tests {
         db.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field));")?;
         let raw = r#"[{"text":"changed"},{"text":"keep","unknown":42}]"#;
         db.execute("INSERT INTO storage VALUES('doc','highlights',?1,2)",[raw])?;
-        let origin = Origin {book:"doc".into(),raw:raw.into(),revision:2,index:0};
+        let origin = Origin {book:"doc".into(),source_id:None,raw:raw.into(),revision:2,index:0};
         assert!(remove_from(&mut db,Origin {revision:1,..origin.clone()},false).is_err());
         assert!(remove_from(&mut db,Origin {raw:"[{}]".into(),..origin.clone()},false).is_err());
         remove_from(&mut db,origin.clone(),false)?;

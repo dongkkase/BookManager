@@ -30,25 +30,35 @@ fn menu_height(menu: Menu) -> Pixels {
     px(10. + row_height() * choices(menu).len() as f32)
 }
 
+pub(super) fn report(result: anyhow::Result<engine::Completion>, sources: &[PathBuf], cancelled: bool)
+    -> crate::work::results::Report {
+    use crate::work::results::{LogEntry, Outcome, Report};
+    let r = match result {
+        Ok(saved) => saved,
+        Err(error) => return Report::archive_failure("압축 파일 구조 정리 결과", sources, error, cancelled),
+    };
+    // Log one outcome per checked source. A single source can hand off several volumes.
+    let entries = sources.iter().map(|path| {
+        if let Some(detail) = r.failed.get(path) { LogEntry::new(path, Outcome::Error, detail) }
+        else if r.unchanged.contains(path) { LogEntry::new(path, Outcome::Skipped, interface::tr("원본 유지")) }
+        else { LogEntry::new(path, Outcome::Saved, "") }
+    }).collect();
+    let title = if r.failed.is_empty() { "압축 평탄화 완료" } else { "압축 파일 구조 정리 결과" };
+    let mut report = Report::archive(title, entries);
+    if r.preserved > 0 {
+        report.summary = interface::format("부록이 든 원본 {}개를 추가 보관했습니다.", &[&number(r.preserved)]);
+    }
+    report.warn(r.log_warning, "정리는 끝났지만 작업 로그를 남기지 못했습니다.");
+    report.warn(r.title_changes.is_none() && r.outputs.len() > r.unchanged.len(), "정리는 끝났지만 이전 책 제목을 저장하지 못했습니다.");
+    report.warn(r.warning, "서재를 새로 고쳐 표지와 메타데이터를 확인하세요.");
+    report.warn(r.map.cleanup_warning, "임시 파일과 outputs.pending.json을 확인하세요.");
+    report.forward(Tab::Renamer, r.outputs);
+    report
+}
+
 impl Desk {
-    pub(in crate::work) fn organizer_report(&self)->Option<crate::work::results::Report>{
-        use crate::work::results::{LogEntry,Outcome,Report};
-        // Log one outcome per checked source. A single source can hand off several volumes.
-        let (r, sources) = self.work.organizer.result.as_ref()?;
-        let entries = sources.iter().map(|path| {
-            if r.unchanged.contains(path){LogEntry::new(path,Outcome::Skipped,interface::tr("원본 유지"))}
-            else{LogEntry::new(path,Outcome::Saved,"")}
-        }).collect();
-        let mut report=Report::new("압축 평탄화 완료",entries);
-        if r.preserved>0{
-            report.summary=interface::format("부록이 든 원본 {}개를 추가 보관했습니다.",&[&number(r.preserved)]);
-        }
-        report.warn(r.log_warning,"정리는 끝났지만 작업 로그를 남기지 못했습니다.");
-        report.warn(r.title_changes.is_none(), "정리는 끝났지만 이전 책 제목을 저장하지 못했습니다.");
-        report.warn(r.warning,"서재를 새로 고쳐 표지와 메타데이터를 확인하세요.");
-        report.warn(r.map.cleanup_warning,"임시 파일과 outputs.pending.json을 확인하세요.");
-        report.forward(Tab::Renamer,r.outputs.clone());
-        Some(report)
+    pub(in crate::work) fn organizer_report(&self) -> Option<crate::work::results::Report> {
+        self.work.organizer.result.clone()
     }
 
     pub(in crate::work) fn retire_organizer_result(&mut self){self.work.organizer.result=None;}

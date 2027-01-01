@@ -97,6 +97,7 @@ pub(super) struct Editor {
     tree_focus: FocusHandle,
     pub(super) remove_anchor: FocusHandle,
     volume_anchor: FocusHandle,
+    cover_anchor: FocusHandle,
     removed_chip: keywords::RemovedChip,
     resume_file: bool,
     action_scroll: ScrollHandle,
@@ -124,8 +125,17 @@ impl Editor {
             history:Default::default(),picking:None,editing:None,apply_empty:false,
             section: "title", section_offset: px(0.), align_summary: false, scroll:Default::default(), result:None,
             remove_anchor: cx.focus_handle(), volume_anchor: cx.focus_handle(), removed_chip: Default::default(), resume_file: false,
+            cover_anchor: cx.focus_handle().tab_stop(false),
             tree_panel: cx.focus_handle().tab_stop(true), tree_focus: cx.focus_handle().tab_stop(true), action_scroll: Default::default(),
             bottom_scroll: Default::default(), tab_scroll: Default::default(), travel: None }
+    }
+
+    pub(super) fn reset_file_views(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
+        self.covers.release(w, cx);
+        self.tree = tree::Tree::default();
+        self.scroll.set_offset(Point::default());
+        self.result = None;
+        self.travel = None;
     }
 
     pub(super) fn changed(&mut self) {

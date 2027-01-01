@@ -136,15 +136,18 @@ impl Desk {
     pub(super) fn choose_tool_image(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.automated {return;}
         let Some(scope)=self.work.tools.covers.scope.clone() else {self.message("책을 먼저 선택하세요.",cx);return;};
-        let request=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:false,prompt:Some("표지 이미지 선택".into())});
-        cx.spawn_in(w,async move |view,cx|{
-            if let Ok(Ok(Some(paths)))=request.await && let Some(path)=paths.into_iter().next() {
-                let _=view.update_in(cx,|s,w,cx|{
-                    if s.work.tools.covers.scope.as_ref()==Some(&scope) && s.menu==Menu::None && !s.work_busy() {
-                        s.import_tool_image(Input::Path(path),w,cx);
-                    }
-                });
-            }
+        let request = crate::popup::cover_file(false, None, w, cx);
+        cx.spawn_in(w, async move |view, cx| {
+            let result = request.await;
+            let _ = view.update_in(cx, |s, w, cx| {
+                if s.work.tab != Tab::Tools || s.work.tools.current != Tool::Cover
+                    || s.work.tools.covers.scope.as_ref() != Some(&scope) || s.menu != Menu::None || s.work_busy() { return; }
+                match result {
+                    Ok(Some(path)) => s.import_tool_image(Input::Path(path), w, cx),
+                    Ok(None) => {}
+                    Err(error) => s.message(error.to_string(), cx),
+                }
+            });
         }).detach();
     }
 
@@ -183,8 +186,13 @@ impl Desk {
     }
 
     pub(super) fn export_tool_image(&mut self,new:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if let Some((asset,_))=&self.work.tools.covers.preview(new).content {
-            self.export_artwork(asset.clone(),w,cx);
+        let editor = &self.work.tools.covers;
+        if let (Some(book), Some((asset, _))) = (&editor.current, &editor.preview(new).content) {
+            self.export_artwork(&book.path, asset.clone(), false, w, cx, |s, result, cx| {
+                if let Err(error) = result {
+                    s.message(interface::translated!("표지 내보내기 실패 · {}", interface::tr(&error.to_string())), cx);
+                }
+            });
         }
     }
 
@@ -195,6 +203,7 @@ impl Desk {
         t.sources.set_offset(Point::default());
         if t.archive {
             t.transfer.zone = None;
+            t.search.suspend(w, cx);
             self.tool_gallery(0, w, cx);
         } else { t.switch_search(tab == 1, w, cx); }
         cx.notify();

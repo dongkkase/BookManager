@@ -389,6 +389,17 @@ impl Reader {
             })
     }
 
+    pub(super) fn select_with_scrollbar(&self, list: Div, scroll: ScrollHandle, cx: &Context<Self>) -> Div {
+        let before = (scroll.bounds().size, scroll.max_offset(), scroll.offset());
+        let entity = cx.entity_id();
+        list.child(self.list_scrollbar(&scroll, None, cx))
+            .on_children_prepainted(move |_, w, _| {
+                if before != (scroll.bounds().size, scroll.max_offset(), scroll.offset()) {
+                    w.on_next_frame(move |_, cx| cx.notify(entity));
+                }
+            })
+    }
+
     fn list_scrollbar(&self, scroll: &ScrollHandle, panel: Option<Panel>, cx: &Context<Self>) -> Div {
         // The settings header stays pinned over the top of the browser scrollport.
         let header = if panel == Some(Panel::Settings) {

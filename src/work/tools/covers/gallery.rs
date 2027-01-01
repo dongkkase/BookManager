@@ -47,35 +47,53 @@ impl Desk {
         self.bar_button(control, key, cx)
     }
 
+    pub(super) fn art_page_button(&self, id: &'static str, next: bool, enabled: bool,
+        cx: &Context<Self>, action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> AnyElement {
+        let c = self.c;
+        let key = shell::BarButton::ToolAction(id, usize::from(next));
+        let amount = if enabled { self.bar_hover.amount(key) } else { 0. };
+        let glyph = if next { "ChevronRight" } else { "ChevronLeft" };
+        let node = center().size(px(28.)).rounded(px(7.)).bg(rgb(mix(c.card, c.hover, amount)))
+            .child(icon(glyph, 15., mix(c.muted, c.ink, amount)));
+        if !enabled { return node.opacity(0.45).into_any_element(); }
+        let button = self.bar_button(click(node, (id, usize::from(next)), cx, action), key, cx);
+        style::title_hint(button, if next { "다음" } else { "이전" }, c).into_any_element()
+    }
+
+    pub(super) fn art_check(&self) -> Div {
+        center().absolute().top(px(5.)).right(px(5.)).size(px(21.)).rounded_full()
+            .shadow(vec![style::outline_ring(self.c.card, 2.)]).bg(rgb(self.c.accent))
+            .child(icon("Check", 14., self.c.button))
+    }
+
     pub(super) fn gallery_panel(&self, l: Layout, cx: &Context<Self>) -> Div {
         let c = self.c;
         let t = &self.work.tools.covers;
         let grid = &t.gallery;
         let Some(book) = t.current.as_ref() else { return div(); };
         let disabled = t.report.is_some();
-        let placeholder = |text| center().w_full().flex_1().p(px(15.))
-            .child(label(text, 12., 470., c.muted).whitespace_normal().text_center());
+        let placeholder = |text| center().w_full().flex_1().p(px(12.))
+            .child(label(text, 11., 400., c.muted).line_height(px(interface::size(11.) * 1.6))
+                .whitespace_normal().text_center());
         if !matches!(Media::of(&book.path), Media::Comic | Media::Book) {
             return placeholder("이 파일에서는 내부 이미지를 선택할 수 없습니다. ZIP, CBZ, 7Z, CB7, RAR, CBR 또는 EPUB 파일을 선택하세요.");
         }
         let source = interface::translated!("이미지 원본: {}", filename(&book.path));
-        let mut header = row().w_full().flex_none().h(px((interface::size(34.) + 16.).max(51.))).px(px(15.)).gap(px(8.))
-            .border_b_1().border_color(rgb(c.line)).child(icon("FileArchive", 15., c.muted))
-            .child(line(source, 12., 500., c.muted).flex_1());
+        let source = row().gap(px(6.)).id("art-archive-source")
+            .child(icon("FileArchive", 15., c.muted)).child(line(source, 11., 400., c.muted));
+        let mut header = row().w_full().flex_none().justify_between().h(px((interface::size(34.) + 16.).max(51.)))
+            .px(px(15.)).gap(px(8.)).border_b_1().border_color(rgb(c.line))
+            .child(style::title_hint(source, book.path.to_string_lossy().into_owned(), c));
         let first = grid.page * images::PAGE;
-        for next in [false, true] {
-            if next && grid.total > 0 {
-                let count = interface::translated!("{}–{} / {}개 이미지", number(first + 1), number(first + grid.items.len()), number(grid.total));
-                header = header.child(label(count, 11., 510., c.muted));
-            }
-            let glyph = if next { "ChevronRight" } else { "ChevronLeft" };
-            let button_node = center().size(px(28.)).rounded(px(7.)).child(icon(glyph, 15., c.muted));
-            if !t.fetching && !disabled && if next { grid.page + 1 < grid.pages() } else { grid.page > 0 } {
-                let page = if next { grid.page + 1 } else { grid.page - 1 };
-                let page_button = button(button_node, ("art-archive-page", usize::from(next)), c, cx,
-                    move |s, w, cx| s.tool_gallery(page, w, cx));
-                header = header.child(style::title_hint(page_button, if next { "다음" } else { "이전" }, c));
-            } else { header = header.child(button_node.opacity(0.45)); }
+        if !t.fetching && t.gallery_error.is_empty() && !grid.items.is_empty() {
+            let count = interface::translated!("{}–{} / {}개 이미지", number(first + 1), number(first + grid.items.len()), number(grid.total));
+            let page = grid.page;
+            header = header.child(row().gap(px(6.)).flex_none()
+                .child(self.art_page_button("art-archive-page", false, !disabled && page > 0, cx,
+                    move |s, w, cx| s.tool_gallery(page.saturating_sub(1), w, cx)))
+                .child(label(count, 11., 400., c.muted))
+                .child(self.art_page_button("art-archive-page", true, !disabled && page + 1 < grid.pages(), cx,
+                    move |s, w, cx| s.tool_gallery(page + 1, w, cx))));
         }
         let panel = col().w_full().flex_1().min_h_0().child(header);
         if t.fetching { return panel.child(placeholder("이미지를 불러오는 중…")); }
@@ -104,8 +122,7 @@ impl Desk {
             };
             let key = label(number(first + i + 1), 11., 400., 0xffffff).line_height(px(interface::size(11.) * 1.45)).absolute().left(px(5.)).top(px(5.))
                 .bg(rgba(0x15212bd9)).rounded(px(4.)).py(px(2.)).px(px(5.));
-            art = art.child(key).when(selected, |n| n.child(center().absolute().top(px(5.)).right(px(5.)).size(px(21.))
-                .rounded_full().bg(rgb(c.accent)).child(icon("Check", 14., c.button))));
+            art = art.child(key).when(selected, |n| n.child(self.art_check()));
             let tip = if entry.current { format!("{} · {}", entry.name, interface::tr("기존 표지")) } else { entry.name.clone() };
             let tile = col().w(px(width)).flex_none().min_w_0().p(px(7.)).gap(px(3.)).border_1().rounded(px(9.))
                 .border_color(rgb(if selected { c.accent } else { c.line })).when(selected, |n| n.bg(rgb(c.tint)))

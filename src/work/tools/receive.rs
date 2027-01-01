@@ -25,7 +25,7 @@ impl Desk {
 
     pub(super) fn launch_tool(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
         if self.work_busy() || self.pending || self.saving_catalog || self.find.index.busy()
-            || self.menu==Menu::ToolReceive {
+            || self.menu==Menu::ToolReceive || self.work.tools.choosing_covers {
             if self.work.tools.queue.len()<64 {self.work.tools.queue.push_back(launch);}
             else {self.message("대기 중인 파일 요청이 많습니다. 작업이 끝난 뒤 다시 시도하세요.",cx);}
             return;
@@ -110,43 +110,85 @@ impl Desk {
             if only_images {
                 if let Some(path)=image {s.import_tool_image(images::Input::Path(path),w,cx);}
             } else if launch.folder && !batch.items.is_empty() && !s.work.queues[SLOT].files.is_empty() {
-                s.work.tools.receive=Some((batch,image));
-                s.pop(Menu::ToolReceive,w,cx);
+                s.choose_cover_addition(batch, image, w, cx);
             } else {
-                s.finish_receive(batch,image,launch.replace,w,cx);
+                // A replace-zone drop starts a new job, even for the same book.
+                // Dropping only a cover image above must keep its book target.
+                if launch.replace && !batch.items.is_empty() {
+                    s.work.tools.covers.reset(w, cx);
+                    s.work.queues[SLOT] = Queue::default();
+                }
+                s.finish_receive(batch, image, false, w, cx);
             }
-            if count>1 {s.message("표지 이미지는 한 장만 선택하세요. 기존 후보를 유지합니다.",cx);}
+            if count>1 {s.message("이미지 파일 한 개를 끌어 놓아 주세요.",cx);}
         });
     }
 
+    fn choose_cover_addition(&mut self, batch: Batch, image: Option<PathBuf>, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.automated && let Some(reply) = popup::primary_choice(w, interface::tr("추가 방식 선택"),
+            interface::tr(COVER_ADD_MESSAGE), &COVER_ADD_BUTTONS, cx) {
+            self.work.tools.choosing_covers = true;
+            let generation = self.generation;
+            cx.spawn_in(w, async move |view, cx| {
+                let choice = reply.await;
+                let _ = view.update_in(cx, |s, w, cx| {
+                    s.work.tools.choosing_covers = false;
+                    if matches!(choice, 1 | 2) && s.generation == generation && s.menu == Menu::None
+                        && s.work.tab == Tab::Tools && s.work.tools.current == Tool::Cover && !s.transfer_locked() {
+                        s.finish_receive(batch, image, choice == 2, w, cx);
+                    }
+                    cx.notify();
+                });
+            }).detach();
+        } else {
+            self.work.tools.receive = Some((batch, image));
+            self.pop(Menu::ToolReceive, w, cx);
+        }
+    }
+
     pub(super) fn receive_choice(&mut self,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if self.work.tools.current==Tool::Epub {self.receive_epub_paths(replace,w,cx);return;}
-        if self.work.tools.current==Tool::Names {self.receive_name_paths(replace,w,cx);return;}
         let Some((batch,image))=self.work.tools.receive.take() else {return;};
         self.dismiss_tool_menu(w,cx);
         self.finish_receive(batch,image,replace,w,cx);
     }
 
-    fn finish_receive(&mut self,mut data:Batch,image:Option<PathBuf>,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
-        let valid=!data.items.is_empty();
-        if replace && valid {self.clear_tool_workspace(w,cx);}
-        if !replace {
-            let mut seen=self.work.queues[SLOT].files.iter().map(|f|key(&f.path)).collect::<HashSet<_>>();
-            let n=data.items.len();
-            data.items.retain(|v|seen.insert(key(&v.path)));
-            data.duplicates+=n-data.items.len();
-        }
-        let q=&mut self.work.queues[SLOT];
-        q.receive(data,false);
+    fn finish_receive(&mut self, mut data: Batch, image: Option<PathBuf>, replace: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let q = &mut self.work.queues[SLOT];
+        let valid = !data.items.is_empty();
+        let total = data.omitted.len();
+        data.omitted.retain(|(_, reason)| reason != "지원하지 않는 형식");
+        let unsupported = total - data.omitted.len();
+        q.omitted = data.omitted;
+        q.duplicates = 0;
+
         if valid {
-            self.work.tools.covers.added_books();
+            let previous = q.files.iter().enumerate().map(|(i, f)| (key(&f.path), i)).collect::<HashMap<_, _>>();
+            let mut selected = None;
+            if replace {
+                for (i, file) in data.items.iter_mut().enumerate() {
+                    if let Some(&old) = previous.get(&key(&file.path)) {
+                        file.checked = q.files[old].checked;
+                        if q.active == Some(old) { selected = Some(i); }
+                    }
+                }
+            } else {
+                data.items.retain(|f| !previous.contains_key(&key(&f.path)));
+                selected = q.active;
+            }
+            if !data.items.is_empty() {
+                if replace { q.files = data.items; } else { q.files.extend(data.items); }
+                q.active = selected.or(Some(0));
+                q.checked = q.files.iter().filter(|f| f.checked).count();
+                q.revision += 1;
+                self.work.tools.covers.added_books(selected.is_some());
+            }
         }
-        let rejected=q.omitted.len();
-        let duplicates=q.duplicates;
-        self.work.tools.covers.changed();
-        if valid && let Some(path)=image {self.import_tool_image(images::Input::Path(path),w,cx);}
-        if rejected>0 || duplicates>0 {self.pop(Menu::WorkReport,w,cx);}
-        else if !valid {self.message("지원하는 파일이 없어 기존 작업 목록을 유지합니다.",cx);}
+
+        let report = !q.omitted.is_empty();
+        if valid && let Some(path) = image { self.import_tool_image(images::Input::Path(path), w, cx); }
+        if report { self.pop(Menu::WorkReport, w, cx); }
+        else if unsupported > 0 { self.message(interface::translated!("지원하지 않는 파일 {}개를 제외했습니다.", unsupported), cx); }
+        else if !valid { self.message("지원하는 파일이 없어 기존 작업 목록을 유지합니다.", cx); }
         cx.notify();
     }
 }

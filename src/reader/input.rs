@@ -94,30 +94,20 @@ impl Reader {
         }
         if !matches!(action, Action::Fonts | Action::Typeface(_)) { self.typefaces.open = false; }
         if !matches!(action,Action::PaperList) {self.paper_open=false;}
-        let scroll_menu = self.scroller.menu;
-        if !matches!(action,Action::ScrollMenu(..)) {self.scroller.menu=None;}
+        let scroll_menu = self.scroller.active_menu();
+        if !matches!(action, Action::ScrollMenu(..) | Action::ScrollSet(..)) { self.scroller.menu = None; }
         match action {
             Action::Sound(cmd)=>self.sound_cmd(cmd,w,cx),
             Action::Interact(cmd)=>self.interaction_cmd(cmd,w,cx),
             Action::EditAmount(settings) => self.edit_amount(settings, w, cx),
-            Action::ScrollMenu(field, settings) => {
-                let menu = (field, settings);
-                if self.scroller.menu == Some(menu) {
-                    self.scroller.menu = None;
-                    if w.last_input_was_keyboard() {
-                        field.change(self.scroller.cursor, &mut self.prefs);
-                        self.save();
-                    }
-                } else {
-                    self.scroller.cursor = field.selected(&self.prefs);
-                    self.scroller.menu = Some(menu);
-                }
-                self.controls.focus_index("scroll-field", field.id(settings), w, cx);
-            }
+            Action::ScrollMenu(field, settings) => self.toggle_scroll_menu(field, settings, w, cx),
             Action::ScrollSet(field,i)=>{
-                field.change(i,&mut self.prefs);
-                self.save();
+                if field.selected(&self.prefs) != i {
+                    field.change(i,&mut self.prefs);
+                    self.save();
+                }
                 if let Some((option, settings)) = scroll_menu && option == field {
+                    self.close_scroll_menu(cx);
                     self.controls.focus_index("scroll-field", field.id(settings), w, cx);
                 } else if field == scroll::Field::Behavior && self.panel == Panel::Settings {
                     self.controls.focus_index("scroll-method", i, w, cx);
@@ -700,8 +690,7 @@ impl Reader {
             }
         }
         if self.soundtrack.menu && key=="escape" {
-            self.soundtrack.menu=false;
-            self.soundtrack.choices=false;
+            self.soundtrack.dismiss();
             cx.stop_propagation();
             cx.notify();
             return;
@@ -738,7 +727,7 @@ impl Reader {
             return;
         }
         if key != "escape" && (self.panel != Panel::None || self.facing.menu.is_some()
-            || self.scroller.menu.is_some() || self.soundtrack.menu) {
+            || self.scroller.active_menu().is_some() || self.soundtrack.menu) {
             if (self.panel.navigation() || self.panel == Panel::Settings)
                 && !mods.alt && !cmd {
                 self.scroll_panel_key(key, mods.shift, w, cx);
@@ -776,9 +765,9 @@ impl Reader {
             return;
         }
         if self.scrolling() && (matches!(key,"pageup"|"up"|"pagedown"|"down"|"space"|"g")
-            || key=="escape" && (self.scroller.menu.is_some() || self.scroller.auto && !self.panel.side())) {
+            || key=="escape" && (self.scroller.active_menu().is_some() || self.scroller.auto && !self.panel.side())) {
             match key {
-                "escape" if self.scroller.menu.is_some()=>self.scroller.menu=None,
+                "escape" if self.scroller.active_menu().is_some()=>self.close_scroll_menu(cx),
                 "escape" if self.scroller.auto=>self.scroller.stop(),
                 "pageup" | "up" => self.page_key(-1, e.is_held, w, cx),
                 "pagedown" | "down" => self.page_key(1, e.is_held, w, cx),
@@ -882,14 +871,8 @@ impl Reader {
 
     pub(super) fn mouse_down(&mut self,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
         w.focus(&self.focus,cx);
-        if self.soundtrack.menu {
-            self.soundtrack.menu=false;
-            self.soundtrack.choices=false;
-            cx.notify();
-            return;
-        }
-        if self.scroller.menu.take().is_some() {
-            cx.notify();
+        if self.scroller.active_menu().is_some() {
+            self.close_scroll_menu(cx);
             return;
         }
         if self.scroller.auto { self.scroller.stop(); cx.notify(); }

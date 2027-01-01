@@ -66,15 +66,12 @@ impl Desk {
         let [saved, skipped, errors] = r.counts();
         let n = number(r.entries.len());
         let ok = number(saved);
-        let (total, successes) = if interface::current() == 1 { (&ok, &n) } else { (&n, &ok) };
         let (glyph, text, color) = if r.cancelled {
             ("AlertCircle", interface::tr("작업이 중단되었습니다").to_string(), c.gold)
         } else if r.entries.is_empty() {
             ("Info", interface::tr("작업 결과").to_string(), c.accent)
-        } else if errors > 0 {
-            ("AlertCircle", interface::translated!("오류 발생 · {}건 중 {}건 성공", total, successes), c.danger)
-        } else if skipped > 0 {
-            ("AlertCircle", interface::translated!("건너뛴 항목 있음 · {}건 중 {}건 성공", total, successes), c.gold)
+        } else if errors > 0 || skipped > 0 {
+            ("AlertCircle", r.issue_summary(), if errors > 0 { c.danger } else { c.gold })
         } else if self.menu == Menu::MetaDone {
             ("CircleCheck", interface::translated!("{}개 저장 완료", ok), c.accent)
         } else {
@@ -89,7 +86,6 @@ impl Desk {
         for warning in &r.warnings { content = content.child(line(warning.clone(), 12., 600., c.gold)); }
         let summary = row().w_full().flex_none().rounded(px(10.)).bg(rgb(mix(c.card, c.line, 0.32)))
             .gap(px(13.)).px(px(17.)).py(px(if self.height <= 630. { 9. } else { 14. }))
-            .min_h(px(if self.height <= 630. { 61. } else { 71. }))
             .child(if glyph == "CircleCheck" {
                 center().size(px(24.)).flex_none().border_2().border_color(rgb(color)).rounded_full()
                     .child(icon("Check", 14., color))
@@ -172,7 +168,9 @@ impl Desk {
             face.shape(&intake::ext(&entry.path).to_uppercase(), w)
         });
         let (name, detail) = entry.display_lines(self.menu == Menu::EpubLog);
-        let tip = if detail.is_empty() { name.clone() } else { format!("{name}\n{detail}") };
+        let tip = if !entry.show_path {
+            format!("{}\n{}", entry.text(), entry.path.display())
+        } else if detail.is_empty() { name.clone() } else { format!("{name}\n{detail}") };
         let mut details = col().min_w_0().flex_1().gap(px(3.));
         let mut height = 19. + if !name.is_empty() && !detail.is_empty() { 3. } else { 0. };
         let mut available = width - 20.;
@@ -356,5 +354,6 @@ impl Desk {
         center().absolute().top_0().left_0().size_full().occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| s.focus_result(Control::Dialog, w, cx)))
             .child(style::backdrop(c.scrim(), 5.)).child(pane)
+            .when_some(self.work.impact.as_ref(), |layer, impact| impact.avoid_dialog(layer))
     }
 }

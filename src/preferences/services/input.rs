@@ -33,7 +33,7 @@ impl Desk {
                 state.dialog=Some(Dialog::Guide(provider,0));
             }
             Action::Edit(i)=>state.fields[i].focus_handle(cx).focus(w,cx),
-            Action::Clear=>if !self.ask_preference(Question::Search,w,cx) && let Some(state)=&mut self.prefs.search {
+            Action::Clear=>if !self.prefs.clearing_search_cache && !self.ask_preference(Question::Search,w,cx) && let Some(state)=&mut self.prefs.search {
                 state.dialog=Some(Dialog::Clear(false));
             },
         }
@@ -167,12 +167,30 @@ impl Desk {
     }
 
     pub(in crate::preferences) fn clear_search_cache(&mut self,cx:&mut Context<Self>) {
+        let p = &mut self.prefs;
+        if p.clearing_search_cache { return; }
+        p.clearing_search_cache = true;
+        p.maintenance_error = None;
+        p.focus = Focus::Dialog;
+        let revision = p.revision;
+        cx.notify();
         let worker=cx.background_spawn(async {api::purge()});
         cx.spawn(async move |weak,cx|{
             let result=worker.await;
             let _=weak.update(cx,|s,cx|{
-                if result.is_ok() {s.search_cache_notice(cx);}
-                else {s.message("검색 캐시를 비우지 못했습니다.",cx);}
+                s.prefs.clearing_search_cache = false;
+                cx.notify();
+                match result {
+                    Ok(()) => s.search_cache_notice(cx),
+                    Err(error) => {
+                        let message = interface::translated!("API 캐시 초기화 실패: {}", format!("{error:#}"));
+                        if s.prefs.opened && s.prefs.revision == revision {
+                            s.prefs.maintenance_error = Some(message);
+                        } else {
+                            s.message(message, cx);
+                        }
+                    }
+                }
             });
         }).detach();
     }

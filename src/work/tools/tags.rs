@@ -246,7 +246,10 @@ impl Editor {
     }
 
     fn update_targets(&mut self,paths:Vec<PathBuf>,replace:bool) {
-        if replace {self.provided.clear();}
+        if replace {
+            self.provided.clear();
+            self.needle.clear();
+        }
         let mut exists=self.provided.iter().enumerate().map(|(i,t)|(snapshot::key(&t.path),i)).collect::<HashMap<_,_>>();
         for path in paths {
             let at=exists.entry(snapshot::key(&path)).or_insert(self.provided.len());

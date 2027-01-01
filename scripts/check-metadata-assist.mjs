@@ -56,8 +56,47 @@ export async function checkMetadataAssist({ step }) {
     await send('identify');
     await send('reply');
     await key('down');
-    assert.equal((await inspect('organize-enter', 0)).assist.candidates, 0);
+    const searched = await inspect('organize-enter', 0);
+    assert.equal(searched.assist.candidates, 0);
+    assert.equal(searched.searchTerm, 'Song of the Sea');
     await inspect('organize-meta-api-assist-query', 0);
+    assert.equal((await step('organize-key-escape')).work.menu, 'None');
+    // Search only the isolated library. The dialog contains an unsent edit.
+    const previousTerm = (await step('organize-meta-api-results')).work.metadata.search.searchTerm;
+    await step('organize-meta-type-query');
+    const filters = async op => {
+        const { work } = await step('organize-keys-' + op);
+        assert.equal(work.menu, 'MetaFilters');
+        assert.equal(work.metadata.draft, initial.draft);
+        return work.metadata.search;
+    };
+    assert.notEqual(previousTerm, 'Sample');
+    await filters('bar-meta-result-settings');
+    await filters('tab');
+    await filters('tab');
+    await step('organize-meta-filter-type');
+    const rules = (await filters('tab')).terms;
+    assert.deepEqual(rules, [2, 0, 0]);
+    assert.equal((await filters('bar-meta-purge')).confirmCache, true);
+    const cancelled = await filters('bar-meta-cache-no');
+    assert.equal(cancelled.searchTerm, previousTerm);
+    assert.equal(cancelled.confirmCache, false);
+    assert.equal((await filters('bar-meta-purge')).confirmCache, true);
+    let refreshed = await filters('bar-meta-cache-yes');
+    for (let i = 0; refreshed.clearingCache && i < 20; i++) {
+        refreshed = (await step('organize-gap-notice')).work.metadata.search;
+    }
+    assert.equal(refreshed.clearingCache, false);
+    assert.equal(refreshed.filterError, false);
+    assert.equal(refreshed.searchTerm, 'Sample');
+    assert.equal(refreshed.searchPage, 1);
+    assert.deepEqual(refreshed.terms, rules);
+    assert.equal((await step('organize-keys-tab')).controls.control, 'meta-filter-cancel');
+    const back = await step('organize-keys-escape');
+    assert.equal(back.controls.control, 'meta-preferences');
+    assert.equal(back.work.menu, 'MetaSearch');
+    assert.equal(back.work.metadata.search.searchTerm, 'Sample');
+    assert.ok(back.work.metadata.results > 0);
     assert.equal((await step('organize-key-escape')).work.menu, 'None');
     console.log('메타데이터 · 모의 번역·원문, 늦은 응답 폐기, 표지 미리보기와 후보 키보드 조작을 확인했습니다.');
 }

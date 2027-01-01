@@ -155,6 +155,7 @@ export async function checkProcessing({source,folder,config,step,root}) {
         write({...config(),img_quality:91});
         const conflict=await pref('enter');
         assert.ok(conflict.error && conflict.dirty);
+        assert.equal(conflict.resetNotice, false);
         assert.deepEqual(conflict.counts,[1,3,4]);
         await pref('read');
         await pref('high');
@@ -164,6 +165,7 @@ export async function checkProcessing({source,folder,config,step,root}) {
         assert.ok(saved.open && !saved.dirty && !saved.error);
         assert.equal(config().img_quality,100);
         assert.deepEqual(saved.counts,[0,0,0]);
+        assert.equal(saved.resetNotice, true);
         await pref('cancel');
         assert.ok(!(await run('work-meta')).metadata.draft);
         assert.ok(!existsSync(log));

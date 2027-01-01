@@ -28,6 +28,9 @@ impl Desk {
             "append":v.policy().prepend,"canAppend":v.capability.append,"numbered":v.policy().renumber,"backup":v.options.backup,
             "range":self.art_search_range(),"hits":v.search.stats(),"size":v.new.content.as_ref().map(|(v,_)|v.dimensions()),"view":[v.old.content.is_some(),v.new.content.is_some()],"gallery":v.gallery.items.len(),
             "results":v.report.as_ref().map(|r|[r.saved,r.failed,r.skipped])});
+        report["searchCount"] = v.search_count.into();
+        report["engine"] = v.search.engine.name().into();
+        report["api"] = v.source().name().into();
         report["queueOutline"] = v.queue_ring.into();
         report["helpOutline"] = (v.help_focus.is_some() && self.workspace_focus_visible()).into();
         report
@@ -77,6 +80,25 @@ impl Desk {
             }
             "organize-tool-art-names" => self.art_row_command(1, 1, false, w, cx),
             "organize-tool-art-list" => self.work.tools.covers.queue_focus.focus(w, cx),
+            "organize-tool-art-clear" | "organize-tool-art-padding" | "organize-tool-art-row" => {
+                let t = &self.work.tools.covers;
+                let at = if op.ends_with("-clear") {
+                    self.control_center(keyboard::Area::Toolbar, "art-source-clear")
+                } else if op.ends_with("-row") {
+                    let view = self.work.queues[SLOT].scroll.0.borrow().base_handle.bounds();
+                    let geometry = t.groups.geometry();
+                    point(view.left() + px(105.), view.top() + px(geometry.group + geometry.file * 0.5))
+                } else {
+                    let field = t.picker.read(cx).rendered_bounds().unwrap();
+                    point(field.left() - px(7.), field.center().y)
+                };
+                w.on_next_frame(move |w, cx| crate::runcheck::click_at(at.x.into(), at.y.into(), 1, Default::default(), w, cx));
+            }
+            "organize-tool-art-disabled-preview" => {
+                assert!(!self.work.tools.covers.can_preview(&self.work.queues[SLOT].files[0]));
+                let at = self.art_preview_point(0);
+                w.on_next_frame(move |w, cx| crate::runcheck::click_at(at.x.into(), at.y.into(), 1, Default::default(), w, cx));
+            }
             "organize-tool-art-split" => self.work.tools.covers.split_focus.focus(w, cx),
             "organize-tool-art-folder" => self.choose_cover_folder(0, w, cx),
             "organize-tool-art-restart" => self.reset_cover_job(w, cx),

@@ -15,6 +15,7 @@ pub(crate) struct Values {
     pub font_family:String,
     pub font_scale:u16,
     pub motion_preference:Motion,
+    pub comic_button_sound:bool,
     // Earlier Rust builds stored a local override. It belongs to the workspace
     // until the user explicitly chooses how both apps should animate.
     #[serde(skip)]
@@ -31,7 +32,7 @@ pub(crate) struct Values {
 impl Default for Values {
     fn default()->Self {
         Self{language:"ko".into(),font_family:"Noto Sans KR".into(),font_scale:100,
-            motion_preference:Motion::Full,local_motion:None,
+            motion_preference:Motion::Full,comic_button_sound:true,local_motion:None,
             viewer_paths:BTreeMap::new(),hardware_acceleration:true,pass_skip_meta:false,telemetry_error_reports:true,
             telemetry_usage_stats:true,archive:Options::default()}
     }
@@ -53,6 +54,7 @@ impl Values {
         }).collect();
         Self{language:lang.to_owned(),viewer_paths,font_family:crate::interface::canonical(font).to_owned(),font_scale:scale as u16,archive,
             motion_preference:Motion::preference(raw["motion_preference"].as_str().unwrap_or_default()),local_motion:None,
+            comic_button_sound:flag("comic_button_sound",true),
             hardware_acceleration:flag("hardware_acceleration",true),pass_skip_meta:flag("pass_skip_meta",false),
             telemetry_error_reports:flag("telemetry_error_reports",true),telemetry_usage_stats:flag("telemetry_usage_stats",true)}
     }
@@ -128,6 +130,21 @@ impl Values {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn comic_button_sound_is_independent_of_completion_notifications() -> Result<()> {
+        let mut raw = json!({"play_sound":false, "completion_sound":"complete.wav"});
+        let old = Values::read(&raw);
+        assert!(old.comic_button_sound);
+        let mut next = old.clone();
+        next.comic_button_sound = false;
+        let saved = next.commit(&old, &mut raw)?;
+        assert!(!saved.comic_button_sound && !Values::read(&raw).comic_button_sound);
+        assert_eq!(saved.archive, old.archive);
+        assert!(!saved.requires_reset(&old));
+        assert_eq!(raw, json!({"play_sound":false, "completion_sound":"complete.wav", "comic_button_sound":false}));
+        Ok(())
+    }
 
     #[test]
     fn motion_is_shared_only_on_explicit_selection_and_respects_other_writers()->Result<()> {

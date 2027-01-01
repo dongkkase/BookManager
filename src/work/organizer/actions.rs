@@ -1,5 +1,5 @@
 use super::*;
-use percent_encoding::{NON_ALPHANUMERIC,utf8_percent_encode};
+use unicode_normalization::UnicodeNormalization;
 
 // Output paths have already been resolved as .cbr. Consume the container
 // override once, without changing the saved extension or preferences.
@@ -77,13 +77,22 @@ impl Desk {
             self.message("저장 경로가 여러 개입니다. 먼저 경로를 하나로 맞춰 주세요.",cx);
             return;
         }
-        let name=names::folder(target);
-        if name.is_empty() {self.message("검색할 폴더명이 없습니다.",cx);return;}
+        let Some(folder) = names::action_folder_name(target) else { self.message("검색할 폴더명이 없습니다.", cx); return; };
+        let name = folder.nfc().collect::<String>();
         if search {
-            cx.open_url(&format!("es:{}",utf8_percent_encode(&name,NON_ALPHANUMERIC)));
+            let automated = self.automated;
+            let task = cx.background_spawn(async move { !automated && crate::launch::search_everything(&name) });
+            cx.spawn(async move |desk, cx| {
+                if !task.await {
+                    let _ = desk.update(cx, |s, cx| {
+                        s.message("Everything 검색을 열지 못했습니다. Everything 설치 및 연결 설정을 확인해주세요.", cx);
+                    });
+                }
+            }).detach();
         } else {
-            cx.write_to_clipboard(ClipboardItem::new_string(name));
-            self.message("폴더명이 복사되었습니다.",cx);
+            if !self.automated { cx.write_to_clipboard(ClipboardItem::new_string(name.clone())); }
+            let copied = !self.automated && cx.read_from_clipboard().and_then(|item| item.text()).as_ref() == Some(&name);
+            self.message(if copied { "폴더명이 복사되었습니다." } else { "폴더명을 복사하지 못했습니다." }, cx);
         }
     }
 
@@ -140,29 +149,35 @@ impl Desk {
         self.work.organizer.result=None;
         self.work.organizer.invalidate();
         let wait = self.retire_previews(w,cx);
-        self.run_job("압축 평탄화",w,cx,
+        let sources = items.iter().map(|item| item.file.path.clone()).collect::<Vec<_>>();
+        self.run_reported_job("압축 평탄화", w, cx,
             move |p| {
-                wait(&p)?;
-                crate::telemetry::Activity::start(crate::telemetry::Feature::Organizer,None)
-                    .result(engine::run(items,&opts,&link,&profile::root(),&p),p.stopped())
+                use crate::telemetry::{Activity, Fault, Feature, Outcome};
+                let activity = Activity::start(Feature::Organizer, None);
+                let result = wait(&p).and_then(|_| engine::run(items, &opts, &link, &profile::root(), &p));
+                if result.as_ref().is_ok_and(|r| !r.failed.is_empty()) {
+                    activity.end(Outcome::Failed, Some(Fault::Operation));
+                    result
+                } else {
+                    activity.result(result, p.stopped())
+                }
             },
-            |s,mut result,w,cx|{
-                if let Some(titles) = &mut result.title_changes {
-                    s.work.organizer.titles.get_or_insert_default().merge(std::mem::take(titles));
+            move |s, mut result, cancelled, w, cx| {
+                if let Ok(saved) = &mut result {
+                    if let Some(titles) = &mut saved.title_changes {
+                        s.work.organizer.titles.get_or_insert_default().merge(std::mem::take(titles));
+                    }
+                    // Keep failed rows editable. Only committed changes invalidate other queues.
+                    if saved.outputs.len() > saved.unchanged.len() {
+                        s.reset_other_tasks(Tab::Organizer, cx);
+                        s.files.completed = Some(saved.map.clone());
+                        s.rescan(w, cx);
+                    }
                 }
-                let sources = s.work.queues[0].files.iter().filter(|f| f.checked)
-                    .map(|f| f.path.clone()).collect::<Vec<_>>();
-                let changed = result.skipped < sources.len();
-                // Keep the analyzed rows and their checks. The invalidated plan
-                // rechecks the output paths, and execution revalidates each input.
-                s.reset_other_tasks(Tab::Organizer, cx);
-                if changed {
-                    s.files.completed=Some(result.map.clone());
-                    s.rescan(w,cx);
-                }
-                s.work.organizer.result = Some((result, sources));
-                s.work_sound();
-                s.pop(Menu::OrgDone,w,cx);
+                let report = dialogs::report(result, &sources, cancelled);
+                if !report.cancelled && !report.entries.is_empty() { s.work_sound(); }
+                s.work.organizer.result = Some(report);
+                s.pop(Menu::OrgDone, w, cx);
             });
     }
 }

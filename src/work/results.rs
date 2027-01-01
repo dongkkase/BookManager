@@ -130,7 +130,11 @@ impl Desk{
         let Some(report)=report else{self.menu=Menu::None;self.focus.focus(w,cx);return;};
         if matches!(self.menu, Menu::OrgDone | Menu::ArchiveDone) && !report.cancelled {
             let [saved, skipped, failed] = report.counts();
-            self.message(interface::translated!("작업 완료! (성공: {}건 / 스킵: {}건 / 오류: {}건)", saved, skipped, failed), cx);
+            if failed > 0 {
+                self.message(report.issue_summary(), cx);
+            } else {
+                self.message(interface::translated!("작업 완료! (성공: {}건 / 스킵: {}건 / 오류: {}건)", saved, skipped, failed), cx);
+            }
         }
         self.install_result(report,w,cx);
     }

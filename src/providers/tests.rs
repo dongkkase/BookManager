@@ -191,6 +191,23 @@ fn manual_search_normalizes_korean_and_classifies_only_hardcover_errors()->Resul
 }
 
 #[test]
+fn search_removes_repeat_records_and_keeps_distinct_editions() -> Result<()> {
+    let access = Access::read(&json!({}));
+    let fetch = Mock(|req: &Request| {
+        assert!(req.target == Target::Source(Ridi));
+        Ok(json!({"book":{"books":[
+            {"b_id":"711","title":"같은 제목"},
+            {"b_id":"711","title":"같은 제목"},
+            {"b_id":"712","title":"같은 제목"}
+        ]}}).to_string())
+    });
+    let c = Client { access: &access, cancel: &AtomicBool::new(false), transport: &fetch };
+    let batch = service::run(&c, Media::Book, Ridi, "표지 검색 중복 검사", 1)?;
+    assert_eq!(batch.items.iter().map(|hit| hit.id.as_str()).collect::<Vec<_>>(), ["711", "712"]);
+    Ok(())
+}
+
+#[test]
 fn unified_search_retains_provider_errors_and_never_serves_disabled_results()->Result<()> {
     let mut access=Access::read(&json!({}));
     access.policy.disabled=ALL.into_iter().filter(|p|!matches!(p,OpenLibrary|Munpia|Ridi)).collect();

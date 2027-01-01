@@ -17,7 +17,7 @@ Texture2D<float4> t_sprite: register(t0);
 SamplerState s_sprite: register(s0);
 
 // BookManager filters the previous layer before drawing the modal scrim.
-Texture2D<float4> t_backdrop: register(t2);
+Texture2D<float4> t_backdrop: register(t4);
 cbuffer BackdropKernel: register(b2) {
     float4 backdrop_taps[37];
 };

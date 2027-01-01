@@ -95,6 +95,19 @@ impl Source {
     }
 }
 
+fn rating_saved(file: bool, supported: bool, reason: Option<&str>) -> String {
+    use crate::interface::tr;
+    if file { return tr("파일에 평점을 저장했습니다.").to_owned(); }
+    let saved = tr("북매니저 DB에 평점을 저장했습니다.");
+    if let Some(reason) = reason.filter(|message| !message.is_empty()) {
+        format!("{saved} {}", tr(reason))
+    } else if !supported {
+        format!("{saved} {}", tr("이 형식은 파일에 평점을 기록할 수 없습니다."))
+    } else {
+        saved.to_owned()
+    }
+}
+
 struct StarState {
     score: u8,
     preview: u8,
@@ -229,6 +242,7 @@ impl Desk {
         let base = Details::original(&self.lib,id);
         let revision = self.lib.catalog_revision;
         let link = self.lib.shared.clone();
+        let supported = publication::can_rate(&path);
         let edit_file = self.rating.edit_file;
         let backup = self.rating.backup;
         self.saving_catalog = true;
@@ -247,19 +261,14 @@ impl Desk {
                 s.saving_catalog = false;
                 match result {
                     Err(e) => {
-                        s.rating.error = Some(crate::interface::translated!("평점 저장 실패 · {}", crate::interface::tr(&e.to_string())));
+                        s.rating.error = Some(crate::interface::translated!("평점을 저장하지 못했습니다. {}", crate::interface::tr(&e.to_string())));
                         cx.on_next_frame(w, |s,w,cx| s.focus_popup_option("rating-value", w, cx));
                     }
                     Ok((edited,(changed,reason))) => {
                         s.menu = Menu::None;
                         s.focus.focus(w,cx);
-                        let status = if let Some(file) = changed {
-                            s.install_rated_file(id,file);
-                            if backup { "파일과 DB에 평점을 저장하고 bak에 원본을 보관했습니다.".into() }
-                            else { "파일과 DB에 평점을 저장했습니다.".into() }
-                        } else if let Some(reason) = reason {
-                            crate::interface::translated!("DB에만 저장했습니다 · {}", crate::interface::tr(&reason.to_string()))
-                        } else { "서재 DB에 평점을 저장했습니다.".into() };
+                        let status = rating_saved(changed.is_some(), supported, reason.as_deref());
+                        if let Some(file) = changed { s.install_rated_file(id, file); }
                         s.catalog_updated(id,edited,w,cx);
                         s.restore_control(true, w, cx);
                         s.message(status,cx);
@@ -273,3 +282,14 @@ impl Desk {
 
 mod dialog;
 mod stars;
+
+#[::core::prelude::v1::test]
+fn rating_feedback_describes_where_the_score_was_saved() {
+    crate::interface::with_language(0, || {
+        assert_eq!(rating_saved(true, true, None), "파일에 평점을 저장했습니다.");
+        assert_eq!(rating_saved(false, true, None), "북매니저 DB에 평점을 저장했습니다.");
+        assert_eq!(rating_saved(false, false, None),
+            "북매니저 DB에 평점을 저장했습니다. 이 형식은 파일에 평점을 기록할 수 없습니다.");
+        assert_eq!(rating_saved(false, true, Some("읽기 전용")), "북매니저 DB에 평점을 저장했습니다. 읽기 전용");
+    });
+}

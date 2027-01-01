@@ -73,7 +73,15 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
     assert.ok((await press('enter')).direct.delivery.sources);
     assert.equal((await press('shift-tab')).direct.delivery.row, 0);
     assert.equal((await press('space')).direct.delivery.summary.files, 2);
-    const pending = await send('old');
+    for (const modal of ['send-include', 'send-include', 'send-files', 'send-rescan', 'send-devices']) {
+        assert.equal((await press('shift-tab')).modal, modal);
+    }
+    await press('f4');
+    const preview = (await press('기')).direct.delivery;
+    assert.ok(preview.choice > 0 && !preview.waiting && preview.device === null);
+    await press('escape');
+    const pending = (await press('기')).direct.delivery;
+    assert.equal(pending.choice, null);
     assert.equal(pending.device,'device-old');
     assert.ok(pending.waiting && !pending.ready && !pending.error);
     assert.deepEqual([pending.summary.files,pending.summary.folders,pending.summary.skipped],[2,1,1]);

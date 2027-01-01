@@ -9,7 +9,7 @@ const EMPTY:usize=8;
 const INTERVAL:Duration=Duration::from_millis(900);
 const ROTATION:Duration=Duration::from_millis(1600);
 // Generated covers are normally tens of KiB. Never retain full-size artwork.
-const BYTE_LIMIT:usize=160*1024;
+pub(super) const BYTE_LIMIT:usize=160*1024;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Default)]
 pub(super) enum Mode {

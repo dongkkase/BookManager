@@ -21,11 +21,29 @@ use preview::{Source,Preview};
 use rule::Rule;
 use unicode_normalization::UnicodeNormalization;
 
+enum PathAction {
+    Undo(String),
+    FileName,
+    FolderName,
+    BatchName,
+    Series(usize),
+    Library { count: usize, root: usize, folder: Option<PathBuf> },
+}
+
+#[derive(Default)]
+pub(super) struct PathResult {
+    pub notice: Option<String>,
+    pub destination: Option<PathBuf>,
+    pub fallback: Option<PathBuf>,
+    pub library_move: bool,
+}
+
 pub struct Dialog {
     inputs:[Entity<TextInput>;5],
     sources:Arc<Vec<Source>>,
     drafts:Vec<(usize,usize)>,
     pub completed:Option<Remap>,
+    pub(super) path_result: Option<PathResult>,
     pub movement:Option<move_dialog::MoveDialog>,
     pub deletion:Option<removal::Batch>,
     pub confirming: bool,
@@ -82,7 +100,7 @@ impl Dialog {
         }
         Self {inputs,drafts:vec![],sources:Arc::new(vec![]),serial:Arc::default(),mode:Rule::default(),last:None,
             original:None,inferred:None,before_folder:None,selector:None,show_progress:false,
-            completed:None,movement:None,deletion:None,confirming:false,deleted:None,pending:false,submit:None,error:None,preview:Preview::default(),
+            completed:None,path_result:None,movement:None,deletion:None,confirming:false,deleted:None,pending:false,submit:None,error:None,preview:Preview::default(),
             widths:None,scroll:UniformListScrollHandle::new(),horizontal:ScrollHandle::new(),return_to_tree:false}
     }
 
@@ -251,7 +269,7 @@ impl Desk {
             Ok((id, changes))
         }, move |s, (id, changes), w, cx| {
             if from_tree { s.tree_focus.focus(w, cx); }
-            s.apply_paths(Plan::new(changes), Some(id), w, cx);
+            s.apply_paths(Plan::new(changes), PathAction::Undo(id), w, cx);
         });
     }
 
@@ -319,10 +337,13 @@ impl Desk {
             self.apply_organizer_preview(changes,w,cx);
             return;
         }
-        self.apply_paths(Plan::new(dialog.preview.changes.clone()),None,w,cx);
+        let action = if dialog.multi() { PathAction::BatchName }
+            else if dialog.preview.changes[0].version.folder { PathAction::FolderName }
+            else { PathAction::FileName };
+        self.apply_paths(Plan::new(dialog.preview.changes.clone()),action,w,cx);
     }
 
-    fn apply_paths(&mut self,plan:Plan,undo:Option<String>,w:&mut Window,cx:&mut Context<Self>) {
+    fn apply_paths(&mut self,plan:Plan,action:PathAction,w:&mut Window,cx:&mut Context<Self>) {
         let Some(link)=self.lib.shared.clone() else {return;};
         if self.audio.is_some() || self.opening_book || self.tracking_reader {
             self.message("열어 둔 책과 오디오 플레이어를 닫아 주세요.",cx);
@@ -337,8 +358,33 @@ impl Desk {
         // as its return target on both completion and cancellation.
         if self.menu == Menu::Rename && self.files.return_to_tree { self.close_folder_dialog(w, cx); }
         let from_tree = self.tree_focus.is_focused(w);
-        let title=if undo.is_some() {"최근 변경 취소"} else {"서재 경로 변경"};
+        let mut undo = None;
+        let title = match &action {
+            PathAction::Undo(id) => { undo = Some(id.clone()); "최근 변경 취소" }
+            PathAction::FileName => "파일 이름 변경",
+            PathAction::FolderName => "폴더 이름 변경",
+            PathAction::BatchName if self.files.sources.len() > 1 => "여러 파일 이름 바꾸기",
+            PathAction::BatchName => "이름 바꾸기",
+            PathAction::Series(_) => "책 제목 기반 시리즈 분류",
+            PathAction::Library { .. } => "라이브러리로 이동",
+        };
+        let undo_rename = undo.is_some() && plan.rows.iter().all(|row| row.from.parent() == row.to.parent());
+        let movement = if let PathAction::Library { count, root, .. } = &action {
+            let previews = plan.rows.iter().enumerate()
+                .filter(|(i, _)| plan.preserved.binary_search(i).is_err())
+                .take(8).map(|(i, row)| {
+                    let thumb = self.lib.lookup(&row.from).and_then(|id| self.lib.snapshot.as_ref()?.cover(id));
+                    (i, thumb)
+                }).collect::<Vec<_>>();
+            Some((self.lib.folders[*root].name.clone(), *count, previews))
+        } else { None };
         self.run_job(title,w,cx,move|progress|{
+            if let Some((name, count, previews)) = movement {
+                progress.library_move(name, count);
+                for (i, thumb) in previews {
+                    progress.move_preview(&plan.rows[i].from, thumb.as_deref());
+                }
+            }
             let root=profile::root();
             let (map,saved,failed,skipped)=if undo.as_ref().is_some_and(|id|id.starts_with("names-")) {
                 let result=link.optimize_names(&root,&plan,undo.as_deref(),&progress)?;
@@ -346,18 +392,48 @@ impl Desk {
             } else {
                 (link.change_paths(&root,&plan,undo.as_deref(),&progress)?,plan.rows,0,0)
             };
+            if plan.target.is_some() { progress.mark("목록 갱신 중...", "", 0, 0); }
             let versions=saved.iter().filter(|m|!m.version.folder).filter_map(|row|
                 Some((snapshot::key(&row.to),import::identity(&row.to).ok()??))).collect::<HashMap<_,_>>();
             Ok((map,versions,saved.len(),failed,skipped))
         },move|s,(map,versions,count,failed,skipped),w,cx|{
             let warning=map.cleanup_warning;
             if from_tree { s.tree_focus.focus(w, cx); }
-            if count>0 {s.reconnect_paths(map,&versions,w,cx);}
-            let mut message=if failed+skipped>0 {
-                crate::interface::translated!("복원 {}개 · 실패 {}개 · 중단 {}개. 남은 파일의 현재 이름과 변경 여부를 확인하세요.",number(count),number(failed),number(skipped))
-            } else {crate::interface::translated!("{}개 항목의 경로를 변경했습니다.",number(count))};
-            if warning {message.push_str(" 남은 임시 파일과 빈 폴더 정리를 확인하세요.");}
-            s.message(message,cx);
+            let mut result = PathResult::default();
+            if matches!(action, PathAction::Library { .. } | PathAction::Series(_) | PathAction::Undo(_)) && count > 0 {
+                s.browser.selection = Default::default();
+            }
+            let mut message = match action {
+                PathAction::Undo(_) if failed + skipped > 0 => interface::translated!(
+                    "복원 {}개 · 실패 {}개 · 중단 {}개. 남은 파일의 현재 이름과 변경 여부를 확인하세요.", number(count), number(failed), number(skipped)),
+                PathAction::Undo(_) if undo_rename => format!("{} ({} files)", interface::tr("이름 변경이 취소되었습니다."), count),
+                PathAction::Undo(_) => interface::translated!("{}개 항목의 경로를 변경했습니다.", number(count)),
+                PathAction::FileName => interface::tr("파일 이름이 성공적으로 변경되었습니다.").to_owned(),
+                PathAction::FolderName => String::new(),
+                PathAction::BatchName => interface::translated!("{}개의 파일 이름을 변경했습니다.", count),
+                // A replacement may also move the existing file to a spare name.
+                // Only the approved source rows count towards the move.
+                PathAction::Series(moved) => interface::translated!("{}개의 파일을 시리즈 폴더로 이동했습니다.", moved),
+                PathAction::Library { count: moved, root, folder } => {
+                    result.library_move = true;
+                    s.remember_library(root);
+                    s.workspace.last_move_target[usize::from(s.lib.snapshot.is_some())] = Some(s.lib.folders[root].path.clone());
+                    result.destination = folder;
+                    if let Route::Folder(id) = s.browser.route && let Some(parent) = s.lib.folders[id].parent {
+                        result.fallback = Some(s.lib.folders[parent].path.clone());
+                    }
+                    interface::translated!("{}개의 항목을 라이브러리로 이동했습니다.", moved)
+                }
+            };
+            if warning {
+                if !message.is_empty() { message.push(' '); }
+                message.push_str(interface::tr("남은 임시 파일과 빈 폴더 정리를 확인하세요."));
+            }
+            if !message.is_empty() { result.notice = Some(message); }
+            if count > 0 {
+                s.files.path_result = Some(result);
+                s.reconnect_paths(map,&versions,w,cx);
+            } else if let Some(text) = result.notice { s.message(text,cx); }
         });
     }
 

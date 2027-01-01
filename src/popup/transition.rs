@@ -21,7 +21,7 @@ impl Surface {
             | Menu::SendTo(Entry::Book(id), _) => id < lib.books.len(),
             Menu::Collection(id) => id < lib.collections.len(),
             Menu::Section | Menu::LibraryDisplay | Menu::OrgFolders | Menu::OrgRules | Menu::ArchivePattern => true,
-            menu => menu.browse_dropdown() && !matches!(menu, Menu::LayoutChoice(_)),
+            menu => menu.browse_dropdown(),
         }
     }
 

@@ -266,7 +266,14 @@ impl Desk {
         match d.draft.plan(d.folder || current.is_some()) {
             Ok(mut plan) => {
                 if !d.folder { plan.cleanup.retain(|path| Some(path) == current); }
-                self.apply_paths(plan, None, w, cx);
+                let action = if let Some(root) = d.target {
+                    let folder = d.folder.then(|| match d.draft.folder_plans.as_slice() {
+                        [(_, dest)] => dest.clone(),
+                        _ => self.lib.folders[root].path.clone(),
+                    });
+                    PathAction::Library { count, root, folder }
+                } else { PathAction::Series(count) };
+                self.apply_paths(plan, action, w, cx);
             }
             Err(e) => self.message(e.to_string(), cx),
         }

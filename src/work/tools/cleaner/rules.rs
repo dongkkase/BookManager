@@ -104,8 +104,10 @@ impl Desk {
             .child(label(title, 12., 400., c.ink).flex_1().min_w_0().overflow_hidden()).child(icon("ChevronDown", 12., c.ink));
         let frame = col().w_full().flex_none().when(kind != PRESET, |n| n.pl(px(22.)));
         let entry = if enabled {
-            click(entry, ("txt-choice", kind as usize), cx, move |s, w, cx| s.pop(Menu::ToolChoice(ToolChoice::Text(kind)), w, cx))
-                .hover(move |n| n.border_color(rgb(c.accent)))
+            let menu = Menu::ToolChoice(ToolChoice::Text(kind));
+            let field = click(entry, ("txt-choice", kind as usize), cx, move |s, w, cx| s.pop(menu, w, cx))
+                .hover(move |n| n.border_color(rgb(c.accent)));
+            self.tool_select_input(field, menu, cx)
         } else {
             entry.opacity(0.5).id(("txt-choice-disabled", kind as usize))
         };

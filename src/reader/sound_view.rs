@@ -6,11 +6,53 @@ const LIT:u32=0x8dd7ff;
 const TEXT:u32=0xe7eef4;
 const HINT:u32=0xb5c3ce;
 
-fn key(cx:&Context<Reader>,id:&'static str,name:&'static str,cmd:Cmd,on:bool,allowed:bool)->Div {
-    let d=center().size(px(28.)).rounded(px(4.)).bg(rgb(0x30383f)).border_1().border_color(rgb(0x555f68))
-        .child(icon(name,14.,if on {LIT}else{TEXT}));
-    if allowed {div().flex_none().child(tap(cx,id,Action::Sound(cmd),d).hover(|n|n.bg(rgb(0x41505c))))}
-    else {d.opacity(0.5)}
+fn audio_button(cx: &Context<Reader>, id: &'static str, glyph: &'static str, cmd: Cmd, enabled: bool, reduced: bool) -> Div {
+    let body = center().size(px(28.)).flex_none().rounded(px(4.)).bg(rgb(0x30383f))
+        .border_1().border_color(rgb(0x555f68)).text_color(rgb(TEXT));
+    let body = if glyph == "ReaderSpinner" {
+        body.child(voice_spinner("cue-loading", 14., TEXT, reduced))
+    } else {
+        body.child(icon(glyph, 14., TEXT))
+    };
+    if !enabled { return body.opacity(0.5); }
+    let button = activate(Controls::bordered_target(body, id, 4., cx), Action::Sound(cmd), cx);
+    let hint = match cmd {
+        Cmd::Mute => if glyph == "ReaderVolumeXmark" { "음소거 해제" } else { "음소거" },
+        Cmd::Play => if glyph == "ReaderPlay" { "재생" } else { "일시정지" },
+        _ => return div().flex_none().child(button),
+    };
+    div().flex_none().child(title_hint(button, hint, chrome()))
+}
+
+fn playing_indicator(since: Option<Instant>) -> gpui::AnyElement {
+    let reduced = since.is_none();
+    use gpui::{AnimationExt, Transformation, radians};
+    let frame = move |mut node: Div, _: f32| {
+        let time = since.map_or(0., |start| start.elapsed().as_secs_f32());
+        let mut levels = row().h(px(12.)).gap(px(2.)).ml(px(4.));
+        for delay in [0., 0.3, 0.6] {
+            let phase = ((time + delay) / 0.8) % 2.;
+            let t = if reduced { 1. } else { bezier(1. - (1. - phase).abs(), [0.42, 0., 0.58, 1.]) };
+            levels = levels.child(div().w(px(2.)).h(px(9. * (0.35 + 0.65 * t))).rounded(px(1.)).bg(rgb(LIT)));
+        }
+        node = node.child(levels);
+        if reduced { return node; }
+        for (glyph, x, delay) in [("ReaderNote", 8., 0.), ("ReaderNotes", 22., 0.9)] {
+            if time < delay { continue; }
+            let t = ((time - delay) / 1.8).fract();
+            let ease = |p| bezier(p, [0., 0., 0.58, 1.]);
+            let alpha = if t < 0.25 { ease(t * 4.) } else { 1. - ease((t - 0.25) / 0.75) };
+            let k = ease(t);
+            let angle = (-8. + 20. * k).to_radians();
+            node = node.child(at(x + 5. * k, -15. * k, 13., 13.).opacity(0.8 * alpha)
+                .child(icon(glyph, 13., LIT).with_transformation(Transformation::rotate(radians(angle)))));
+        }
+        node
+    };
+    let node = center().size_full().relative().child(icon("ToolMusic", 14., LIT));
+    if reduced { return frame(node, 0.).into_any_element(); }
+    node.with_animation("cue-playing", gpui::Animation::new(Duration::from_millis(1800))
+        .repeat().with_max_fps(30.), frame).into_any_element()
 }
 
 impl Reader {
@@ -25,72 +67,161 @@ impl Reader {
             .child(label(track.title.clone(),12.*dy,500.,ink).truncate())
     }
 
-    pub(super) fn sound_controls(&self,mut root:Div,cx:&Context<Self>)->Div {
-        let o=self.prefs.audio.unwrap_or_default();
-        let s=&self.soundtrack;
-        let lit=s.state==State::Playing && o.gain()>0.;
-        let right=self.viewport.w-18.;
-        let bottom=self.viewport.h-if self.prefs.tray {168.}else if self.scrolling() {56.}else{47.};
-        let lamp=at(right-38.,bottom-36.,38.,36.).occlude().flex().items_center().justify_center()
-            .rounded(px(18.)).bg(rgba(0x222a30e8)).border_1().border_color(rgb(if lit {0x4391b8}else{0x616971}))
-            .shadow(shadow(0x00000055,2.,8.))
-            .child(icon("Music",16.,if lit {LIT}else{0xc3ccd3}))
-            .opacity(if s.menu || lit {1.}else{0.58});
-        root=root.child(tap(cx,"epub-audio",Action::Sound(Cmd::Menu),lamp).hover(|n|n.opacity(1.)));
-        if !s.menu {return root;}
-        let width=(self.viewport.w-36.).clamp(265.,320.);
-        let top=(bottom-44.-122.).max(8.);
-        let allowed=!s.items.is_empty() && !s.suspended;
-        let play=matches!(s.state,State::Playing|State::Loading);
-        let status=if s.suspended {"낭독 또는 다른 창 사용 중"}
-            else if s.items.is_empty() {"이 쪽에 오디오 없음"}
-            else {match s.state {State::Loading=>"불러오는 중",State::Playing=>"재생 중",
-                State::Failed=>"재생 실패",State::Ended=>"재생 완료",_=>"일시 정지"}};
-        let title=s.entry().map_or_else(||"오디오 없음".to_string(),|it|it.track.title.clone());
-        let pick=row().w_full().h(px(28.)).rounded(px(4.)).bg(rgb(0x30383f)).border_1().border_color(rgb(0x555f68))
-            .px(px(6.)).child(label(title,12.,500.,TEXT).truncate().flex_1().min_w_0()).child(icon("ChevronDown",13.,HINT));
-        let check=center().size(px(14.)).rounded(px(3.)).border_1().border_color(rgb(0x6397ad))
-            .when(o.autoplay,|d|d.bg(rgb(LIT)).child(icon("Check",12.,0x152532)));
-        let volume_width=width-190.;
-        let vol_left=right-11.-38.-volume_width;
-        let slider=at(vol_left,top+85.,volume_width,26.).occlude().cursor_pointer()
-            .child(at(0.,11.,volume_width,4.).rounded(px(2.)).bg(rgb(0x63727a)))
-            .child(at(0.,11.,volume_width*o.volume,4.).rounded(px(2.)).bg(rgb(0x5ab8ea)))
-            .child(at(volume_width*o.volume-6.,7.,12.,12.).rounded(px(6.)).bg(rgb(LIT)))
-            .on_mouse_down(MouseButton::Left,cx.listener(move|r,e:&gpui::MouseDownEvent,w,cx|{
-                cx.stop_propagation();
-                r.drag=Some(Drag::Volume(vol_left,volume_width));
-                r.sound_volume(e.position.x.into(),vol_left,volume_width,w,cx);
-            }));
-        let menu=at(right-width,top,width,122.).occlude().flex().flex_col().gap(px(8.)).p(px(10.))
-            .bg(rgba(0x23282df8)).border_1().border_color(rgb(0x535c64)).rounded(px(8.)).shadow(shadow(0x00000077,6.,22.))
-            .child(row().gap(px(8.)).child(label("본문 오디오",13.,650.,TEXT))
-                .child(label(status,11.,500.,HINT).flex_1().min_w_0().truncate())
-                .child(key(cx,"audio-close","X",Cmd::Menu,false,true)))
-            .child(row().gap(px(8.)).child(key(cx,"cue-play",if play {"Pause"}else{"Play"},Cmd::Play,play,allowed))
-                .child(if allowed {div().flex_1().min_w_0().child(tap(cx,"cue-pick",Action::Sound(Cmd::Choices),pick))}
-                    else {pick.flex_1().opacity(0.5)}))
-            .child(row().gap(px(8.)).child(tap(cx,"cue-auto",Action::Sound(Cmd::Auto),row().gap(px(4.)).child(check)
-                .child(label("자동 재생",12.,500.,TEXT))))
-                .child(tap(cx,"cue-mute",Action::Sound(Cmd::Mute),center().h(px(28.)).px(px(6.)).rounded(px(4.))
-                    .bg(rgb(if o.muted {0x136080}else{0x30383f})).child(label("음소거",11.,500.,if o.muted {LIT}else{TEXT}))))
-                .child(grow()).child(label(format!("{:.0}%",o.volume*100.),11.,500.,HINT)));
-        root=root.child(menu).child(slider);
-        if s.choices {
-            let height=(s.items.len() as f32*30.+8.).min(top-4.).clamp(4.,248.);
-            let choices=at(right-width+32.,top-height+4.,width-32.,height).occlude()
-                .rounded(px(6.)).bg(rgb(0x30383f)).border_1().border_color(rgb(0x555f68))
-                .shadow(shadow(0x00000077,6.,22.)).p(px(3.)).id("cue-list").overflow_y_scroll()
-                .children(s.items.iter().enumerate().map(|(i,it)|{
-                    let selected=Some(it.track.id)==s.current;
-                    tap(cx,("cue-track",i),Action::Sound(Cmd::Select(it.track.id)),
-                        row().h(px(30.)).gap(px(6.)).px(px(6.)).rounded(px(4.))
-                            .child(icon(if s.active(it.track.id) {"Pause"}else{"Play"},11.,HINT))
-                            .child(label(it.track.title.clone(),12.,500.,if selected {LIT}else{TEXT}).truncate()))
-                        .hover(|n|n.bg(rgb(0x435563)))
-                }));
-            root=root.child(crate::style::scroll::Area(choices));
+    fn track_field(&self, enabled: bool, cx: &Context<Self>) -> Div {
+        let title = self.soundtrack.entry().map_or_else(|| crate::interface::tr("현재 본문에 오디오가 없습니다").to_owned(),
+            |it| it.track.title.clone());
+        let field = row().w_full().h(px(28.)).rounded(px(4.)).bg(rgb(0x30383f)).border_1().border_color(rgb(0x555f68))
+            .px(px(6.)).child(label(title, 12., 400., TEXT).truncate().flex_1().min_w_0())
+            .child(icon("ReaderAngleDown", 12., TEXT));
+        if !enabled { return field.flex_1().min_w_0().opacity(0.5); }
+        let select = Controls::select_target(field, "cue-pick", 4., cx).cursor_default()
+            .when(!crate::keyboard::is_passive(), |node| node
+                .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
+                    cx.stop_propagation();
+                    w.prevent_default();
+                    s.sound_cmd(Cmd::Choices, w, cx);
+                }))
+                .on_click(cx.listener(|s, e, w, cx| {
+                    cx.stop_propagation();
+                    if !matches!(e, gpui::ClickEvent::Keyboard(_)) { return; }
+                    if let Some(i) = s.soundtrack.cursor() { s.choose_track(i, w, cx); }
+                    else { s.sound_cmd(Cmd::Choices, w, cx); }
+                })));
+        div().flex_1().min_w_0().child(select)
+    }
+
+    pub(super) fn track_popup(&mut self, controls: &Controls, w: &Window, cx: &Context<Self>) -> Option<Div> {
+        let mut menu = self.soundtrack.choices.take()?;
+        let closing = menu.motion.closing;
+        if !self.soundtrack.menu || self.soundtrack.suspended || !menu.anchored(controls.bounds("cue-pick"), w)
+            || !closing && controls.current(w).map(|p| p.0) != Some("cue-pick") {
+            return None;
         }
-        root
+        // The list is mounted outside the audio panel in legacy2. Clicking
+        // a track closes both surfaces, while Enter only closes the list.
+        let list = menu.view(self.soundtrack.selected(), chrome(), w, cx, |s, i, w, cx| {
+            s.choose_track(i, w, cx);
+            s.sound_cmd(Cmd::Close, w, cx);
+        })?;
+        let list = self.select_with_scrollbar(list, menu.scroll.clone(), cx);
+        let anchor = menu.anchor;
+        self.soundtrack.choices = Some(menu);
+        if closing { return Some(list); }
+        Some(list.on_mouse_down_out(cx.listener(move |s, e: &gpui::MouseDownEvent, _, cx| {
+            if !anchor.inset(px(-1.)).contains(&e.position) { s.close_tracks(cx); }
+        })))
+    }
+
+    fn audio_options(&self, reduced: bool, cx: &Context<Self>) -> Div {
+        let o = self.prefs.audio.unwrap_or_default();
+        let check = native_checkbox(15., o.autoplay, chrome());
+        let check = Controls::rounded_target(div().relative().size(px(15.)).child(check), "cue-auto", 3., cx)
+            .when(!crate::keyboard::is_passive(), |node| node.on_click(cx.listener(|s, e, w, cx| {
+                let gpui::ClickEvent::Keyboard(key) = e else { return; };
+                cx.stop_propagation();
+                if matches!(key.button, gpui::KeyboardButton::Space) { s.sound_cmd(Cmd::Auto, w, cx); }
+            })));
+        let body = row().flex_none().gap(px(4.)).group("checkbox-label")
+            .child(check)
+            .child(label("자동 재생", 12., 400., TEXT));
+        let autoplay = body.id("cue-label").when(!crate::keyboard::is_passive(), |node| node
+            .on_click(cx.listener(|s, _, w, cx| {
+                cx.stop_propagation();
+                s.sound_cmd(Cmd::Auto, w, cx);
+            })));
+        let mut colors = chrome();
+        colors.accent = 0x5ab8ea;
+        let range = inset_slider(colors, o.volume, matches!(self.drag, Some(Drag::Volume(..))),
+            "cue-volume-thumb", 12., |_| {}).w_full();
+        let volume = Controls::rounded_target(center().flex_1().min_w_0().h(px(34.)).child(range), "cue-volume", 4., cx)
+            .when(!crate::keyboard::is_passive(), |node| node.on_mouse_down(MouseButton::Left,
+                cx.listener(|s, e: &gpui::MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    let Some(bounds) = s.controls.bounds("cue-volume") else { return; };
+                    s.controls.focus("cue-volume", w, cx);
+                    let left = f32::from(bounds.left()) + 19.5;
+                    let width = (f32::from(bounds.size.width) - 39.).max(1.);
+                    s.drag = Some(Drag::Volume(left, width));
+                    s.sound_volume(e.position.x.into(), left, width, w, cx);
+                    cx.notify();
+                })));
+        let mute = if o.muted { "ReaderVolumeXmark" } else { "ReaderVolumeHigh" };
+        row().w_full().gap(px(8.)).child(autoplay)
+            .child(audio_button(cx, "cue-mute", mute, Cmd::Mute, true, reduced))
+            .child(volume).child(label(format!("{:.0}%", o.volume * 100.), 10., 400., HINT).w(px(30.)).text_right())
+    }
+
+    fn sound_menu(&self, status: &'static str, frame: MenuFrame, reduced: bool, cx: &Context<Self>) -> Div {
+        let s = &self.soundtrack;
+        let allowed = !s.items.is_empty() && !s.suspended;
+        let play = match s.state {
+            State::Loading => "ReaderSpinner",
+            State::Playing => "ReaderPause",
+            _ => "ReaderPlay",
+        };
+        let header = row().w_full().gap(px(8.)).child(label("책 속 오디오", 12., 400., TEXT).flex_none())
+            .child(label(status, 10., 400., HINT).flex_1().min_w_0().whitespace_normal())
+            .child(audio_button(cx, "audio-close", "ReaderXmark", Cmd::Close, true, reduced));
+        let tracks = row().w_full().gap(px(8.)).child(audio_button(cx, "cue-play", play, Cmd::Play, allowed, reduced))
+            .child(self.track_field(allowed, cx));
+        col().absolute().right_0().bottom(px(44. - frame.y)).w(px(320. * frame.scale)).opacity(frame.alpha)
+            .when(s.menu, |n| n.occlude().on_mouse_down_out(cx.listener(|s, e: &gpui::MouseDownEvent, w, cx| {
+                if s.controls.bounds("epub-audio").is_some_and(|r| r.inset(px(-1.)).contains(&e.position))
+                    || s.soundtrack.choices.as_ref().is_some_and(|p| p.contains(e.position, w)) { return; }
+                s.soundtrack.dismiss();
+                cx.notify();
+            })))
+            .gap(px(8.)).p(px(10.))
+            .bg(rgba(0x23282def)).border_1().border_color(rgb(0x535c64)).rounded(px(8.))
+            .shadow(css_shadow(0x00000077, 6., 22.)).child(header).child(tracks).child(self.audio_options(reduced, cx))
+    }
+
+    pub(super) fn sound_controls(&mut self, root: Div, focused: bool, reduced: bool, w: &Window, cx: &Context<Self>) -> Div {
+        let o = self.prefs.audio.unwrap_or_default();
+        let s = &mut self.soundtrack;
+        let status = if s.suspended { "TTS 재생 중" }
+        else if s.state == State::Failed { "오디오를 재생할 수 없습니다" }
+        else if s.items.is_empty() { "현재 본문에 오디오가 없습니다" }
+        else { match s.state {
+            State::Loading => "불러오는 중",
+            State::Playing => "재생 중",
+            _ => "정지됨",
+        }};
+        let lit = s.state == State::Playing && o.gain() > 0.;
+        if !lit || reduced { s.playing_since = None; }
+        let indicator = if lit {
+            if !reduced { s.playing_since.get_or_insert_with(Instant::now); }
+            playing_indicator(s.playing_since)
+        } else {
+            icon("ToolMusic", 14., 0xc3ccd3).into_any_element()
+        };
+        let alpha = 0.4 + 0.6 * s.opacity.ease_in_out(s.menu || focused || s.hovered, 300., reduced, w);
+        let body = center().size_full().occlude().rounded(px(18.)).bg(rgba(0x222a30e8))
+            .border_1().border_color(rgb(if lit { 0x4391b8 } else { 0x616971 }))
+            .shadow(css_shadow(0x00000055, 2., 8.)).opacity(alpha).child(indicator)
+            .when(focused, |node| node.child(visible_ring(LIT, 22., 5.)));
+        let lamp = activate(Controls::focus_target(body, "epub-audio", false, cx), Action::Sound(Cmd::Menu), cx)
+            .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
+            .on_hover(cx.listener(|s, over: &bool, _, cx| {
+                s.soundtrack.hovered = *over;
+                cx.notify();
+            }));
+        let title = format!("{} · {}", crate::interface::tr("책 속 오디오"), crate::interface::tr(status));
+        let mut layer = at(self.viewport.w - 56., self.viewport.h - if self.prefs.tray { 204. } else { 54. }, 38., 36.)
+            .tab_group().tab_index(0).tab_stop(false).child(title_hint(lamp, title, chrome()));
+        let now = Instant::now();
+        if reduced { s.surface = None; }
+        else if s.menu && s.surface.is_none() { s.surface = Some(MenuMotion::new(now, true)); }
+        if let Some(surface) = &mut s.surface {
+            surface.advance(s.menu, now);
+            if surface.running() { w.request_animation_frame(); }
+            else if !s.menu { s.surface = None; }
+        }
+        if let Some(frame) = s.surface.as_ref().map(|p| p.frame).or_else(|| s.menu.then_some(MenuFrame::OPEN)) {
+            let menu = if s.menu { self.sound_menu(status, frame, reduced, cx) }
+            else { crate::keyboard::passive(|| self.sound_menu(status, frame, reduced, cx)) };
+            layer = layer.child(menu);
+        }
+        root.child(layer)
     }
 }

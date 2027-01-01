@@ -45,7 +45,6 @@ impl Desk {
             "organize-tool-offer"=>self.open_tool(Tool::Cover,vec![folder.join("First 3.txt"),folder.join("Fifth.pdf")],w,cx),
             "organize-tool-drop"=>self.active_tool_files(["Saved_2.cbz","Fourth.epub","sample.png"].map(|v|folder.join(v)).to_vec(),true,w,cx),
             "organize-tool-image"=>self.active_tool_files(vec![folder.join("sample.png")],true,w,cx),
-            "organize-tool-replace"=>self.receive_choice(true,w,cx),
             "organize-tool-back" => self.tool_back(w, cx),
             "organize-tool-stage-bulk" => {
                 let mut paths = vec![folder.join("02 바다를 걷는 시간.epub")];

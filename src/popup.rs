@@ -7,6 +7,8 @@ pub(crate) use browse::{heading as menu_heading, list_item_height, menu_face};
 mod context;
 mod collections;
 mod question;
+mod cover_picker;
+pub(crate) use cover_picker::cover_file;
 #[cfg(all(feature = "visual-checks", target_os = "macos"))]
 pub(crate) use question::sheet_attached;
 pub(crate) use question::{approval, choice, primary_choice, question, yes_no};
@@ -188,7 +190,7 @@ impl Desk {
             Menu::TxtConfirm=>("저장하지 않은 변경",470.,true,240.),
             Menu::TxtFind | Menu::TxtSymbols(_) => return self.cleaner_window(window, cx),
             Menu::ToolChoice(kind) => ("", self.tool_dropdown_width(kind, self.keys.anchor().map_or(220., |r| f32::from(r.size.width)), window), false, 244.),
-            Menu::ToolReceive=>("작업 목록에 추가",514.,true,268.),
+            Menu::ToolReceive=>("추가 방식 선택",540.,true,346.),
             Menu::ArtHelp | Menu::ArtNames(_) => return self.art_help_window(window, cx),
             Menu::ArtRemote=>("웹 이미지 가져오기",468.,true,275.),
             Menu::DropReport => ("열 수 없는 항목", 528., true, 474.),
@@ -212,11 +214,10 @@ impl Desk {
             Menu::ReplaceLayout => ("현 레이아웃 저장", 420., true, 214.),
             Menu::RemoveLayout => ("레이아웃 삭제", 420., true, 214.),
             Menu::MissingVolumes => return self.folder_dialog(window, |s| s.missing_dialog(window, cx), cx),
-            Menu::Columns | Menu::LayoutChoice(_) => {
-                let picker = matches!(menu, Menu::LayoutChoice(_));
-                let card = self.controls(if picker { keyboard::Area::Parent } else { keyboard::Area::Options },
-                    |s| s.layout_options(window, cx)).on_mouse_move(cx.listener(Self::drag_in_panel));
-                let mut area = center().absolute().left_0().top_0().size_full()
+            Menu::Columns => {
+                let card = self.controls(keyboard::Area::Options, |s| s.layout_options(window, cx))
+                    .on_mouse_move(cx.listener(Self::drag_in_panel));
+                return center().absolute().left_0().top_0().size_full()
                     .child(div().absolute().size_full().occlude().child(crate::style::backdrop(c.scrim(), 4.))
                         .on_mouse_move(cx.listener(Self::drag_in_panel))
                         .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
@@ -224,12 +225,6 @@ impl Desk {
                             cx.stop_propagation();
                         })))
                     .child(self.keys.wrap_dialog(card)).children(self.layout_column_preview());
-                if let Menu::LayoutChoice(field) = menu {
-                    let content = self.controls(keyboard::Area::Options, |s| s.layout_choices(field, cx));
-                    let width = self.keys.anchor().map_or(218., |r| f32::from(r.size.width).max(184.));
-                    area = area.child(self.context_popup(content, width, window, cx));
-                }
-                return area;
             }
             Menu::Search => return self.query_history(window, cx),
             Menu::Book(_) => ("도서 정보", 536., true, 678.),
@@ -365,7 +360,7 @@ impl Desk {
                 .border_1().border_color(rgb(c.edge)).rounded(c.round(10.).min(px(16.)))
                 .overflow_hidden().shadow(crate::style::dropdown_shadow());
         }
-        let select = menu.writer_select();
+        let select = menu.tool_select();
         let root = matches!(menu, Menu::Root(_));
         let workspace = menu.archive_dropdown() || matches!(menu, Menu::ArchiveSource | Menu::ToolChoice(_));
         let search = matches!(menu, Menu::Scope | Menu::Target);
@@ -447,7 +442,7 @@ impl Desk {
         let mut dismiss = div().absolute().size_full().occlude();
         for mouse in [MouseButton::Left, MouseButton::Right] {
             dismiss = dismiss.on_mouse_down(mouse, cx.listener(|s, _, w, cx| {
-                if matches!(s.menu, Menu::LayoutChoice(_) | Menu::ToolChoice(_)) {
+                    if matches!(s.menu, Menu::ToolChoice(_)) {
                     s.restore_control(true, w, cx);
                 } else {
                     s.menu = Menu::None;
@@ -538,7 +533,7 @@ impl Desk {
         } else if let Menu::NoteFilter(kind) = menu && let Some(button) = self.keys.anchor() {
             self.note_filter_anchor(kind, button, cx)
         } else if let Menu::ToolChoice(kind) = menu && let Some(button) = self.keys.anchor() {
-            let height = self.tool_option_count(kind) as f32 * kind.row_height() + if menu.writer_select() { 12. } else { 14. };
+            let height = self.tool_option_count(kind) as f32 * kind.row_height() + if menu.tool_select() { 12. } else { 14. };
             let (above, below) = self.room_around(button);
             if kind.writer_format() {
                 anchored().attach(button, Anchor::BottomLeft).offset(point(px(0.), px(5.)))

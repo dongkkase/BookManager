@@ -98,6 +98,8 @@ pub(super) struct Editor {
     report:Option<save::Report>,
     picker:Entity<TextInput>,
     search_book:Option<PathBuf>,
+    #[cfg(feature = "visual-checks")]
+    search_count: usize,
     search:search::Search,
     hidden_search:search::Search,
     transfer:transfer::Transfer,
@@ -119,10 +121,12 @@ impl Editor {
             options:Options{backup:true,..Default::default()},old:Preview::default(),new:Preview::default(),
             current:None,scope:None,gallery:Gallery::default(),gallery_job:Progress::default(),fetching:false,
             report:None,picker:cx.new(|cx| {
-                let mut input = TextInput::single_line("표지 검색어", cx);
+                let mut input = TextInput::single_line("", cx);
                 input.max_length = Some(300);
                 input
             }),search_book:None,search:Default::default(),
+            #[cfg(feature = "visual-checks")]
+            search_count: 0,
             hidden_search:Default::default(),transfer:Default::default(),
         }
     }
@@ -140,6 +144,8 @@ impl Editor {
         self.report = None;
         self.revision=None;
         self.search_book=None;
+        #[cfg(feature = "visual-checks")]
+        { self.search_count = 0; }
         self.missing=0;
         self.picker.update(cx,|input,cx|input.set("",w,cx));
     }
@@ -149,9 +155,9 @@ impl Editor {
             || self.transfer.zone.as_ref().is_some_and(|zone|zone.pending())
     }
 
-    pub(super) fn added_books(&mut self) {
+    pub(super) fn added_books(&mut self, kept_selection: bool) {
         self.report = None;
-        self.group_selected = false;
+        if !kept_selection { self.group_selected = false; }
         self.queue_button = None;
     }
 
@@ -211,7 +217,22 @@ impl Editor {
 }
 
 impl Desk {
-    pub(super) fn cover_tool_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn cover_tool_tick(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_cover_editor(false, w, cx);
+    }
+
+    // Only a deliberate row or group selection searches. Initial display,
+    // restoring a preview and checking files also refresh this editor.
+    fn select_cover_subject(&mut self, group: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let editor = &mut self.work.tools.covers;
+        editor.group_selected = group;
+        editor.queue_focus.focus(w, cx);
+        self.refresh_cover_editor(true, w, cx);
+        self.begin_art_search(1, w, cx);
+        cx.notify();
+    }
+
+    fn refresh_cover_editor(&mut self, selected: bool, w: &mut Window, cx: &mut Context<Self>) {
         let active=self.work.tab==Tab::Tools && self.work.tools.current==Tool::Cover;
         self.cover_options_tick(active,cx);
         let clear = active && self.toolbar_target(w).is_some_and(|(name, _)| name == "art-source-clear");
@@ -240,12 +261,17 @@ impl Desk {
             return;
         };
         let search_path = if editor.group_selected { file.path.parent().unwrap_or(&file.path) } else { &file.path };
-        if editor.search_book.as_deref() != Some(search_path) {
-            editor.search.reset(w, cx);
-            editor.hidden_search.reset(w, cx);
+        let changed = editor.search_book.as_deref() != Some(search_path);
+        if changed || selected {
             let term = web::search_title(search_path, editor.group_selected);
-            editor.picker.update(cx, |input, cx| input.set(&term, w, cx));
-            editor.search_book = Some(search_path.to_owned());
+            if changed || editor.picker.read(cx).content.as_ref() != term {
+                editor.search.reset(w, cx);
+                editor.hidden_search.reset(w, cx);
+                editor.picker.update(cx, |input, cx| input.set(&term, w, cx));
+            }
+            if changed { editor.search_book = Some(search_path.to_owned()); }
+        } else if editor.search.pending_other_query(&editor.picker.read(cx).content) {
+            editor.search.reset(w, cx);
         }
         if editor.current.as_ref().is_some_and(|b|b.path==file.path && b.version==file.stamp)
             && matches!(editor.scope.as_ref(),Some(Scope::Group(_)))==editor.by_group {
@@ -278,7 +304,6 @@ impl Desk {
         let editor=&mut self.work.tools.covers;
         editor.by_group=group;
         editor.recount(&self.work.queues[SLOT]);
-        self.focus.focus(w,cx);
         self.cover_tool_tick(w,cx);
         cx.notify();
     }

@@ -236,7 +236,7 @@ impl Desk {
             .child(self.metadata_copy_buttons(key, index, title, cx).self_center())
             .child(self.keyword_box(file, key, index * 2 + 1, true, cx));
         let target = shell::BarButton::Metadata("all",index);
-        let apply = action_at(layout, c, Tone::Neutral, "Layers", "시리즈 전체 일괄 덮어쓰기", "",self.bar_hover.amount(target))
+        let apply = action_at(layout, c, Tone::Neutral, ("Layers", "시리즈 전체 일괄 덮어쓰기", ""), self.bar_hover.amount(target), w)
             .w(px(layout.input_width())).overflow_hidden();
         let apply = self.bar_button(click(apply, ("meta-all", index), cx,
             move |s,w,cx| s.metadata_action(Action::Field(key),w,cx)), target, cx);

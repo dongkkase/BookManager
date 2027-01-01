@@ -360,7 +360,17 @@ impl Desk {
             bottom.child(self.bar_button(click(apply, "prefs-apply", cx, Self::save_preferences), apply_target, cx))
         } else { bottom.child(apply.opacity(0.5)) };
         let dialog=col().w_full().max_w(px(1240.)).h_full().overflow_hidden()
-            .child(head).child(hairline(c.line)).child(main).child(hairline(c.line)).child(bottom);
+            .child(head).child(hairline(c.line)).child(main)
+            .when_some(p.maintenance_error.as_ref(), |dialog, message| {
+                let body = col().id("preferences-maintenance-error").max_h(px(self.height * 0.2))
+                    .mx(px(if narrow { 14. } else { 24. })).mb(px(if narrow { 10. } else { 12. }))
+                    .px(px(12.)).py(px(10.)).rounded(px(6.)).border_1().border_color(rgb(c.line))
+                    .bg(rgb(c.panel)).overflow_y_scroll()
+                    .child(label(message.clone(), 11., 400., c.gold).line_height(px(interface::size(11.) * 1.6))
+                        .whitespace_normal().w_full().flex_none());
+                dialog.child(crate::style::scroll::Area(body))
+            })
+            .child(hairline(c.line)).child(bottom);
         let mask=col().absolute().inset_0().occlude().pt(px(workspace_header_height()))
             .on_mouse_move(cx.listener(Self::drag_in_panel))
             .on_mouse_up(MouseButton::Left,cx.listener(Self::end_drag))

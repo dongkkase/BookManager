@@ -23,6 +23,9 @@ impl Desk{
             "focus":format!("{:?}",p.focus),"bottom":scroll.max_offset().y>px(0.) && scroll.offset().y+scroll.max_offset().y<=px(1.),
             "scroll": [-scroll.offset().x, -scroll.offset().y], "height": scroll.bounds().size.height,
             "pending":self.result_waiting(),
+            "cancelled":report.cancelled,"completionCues":self.work.completion_cues.get(),
+            "firstError":report.entries.first().filter(|e| e.kind == Outcome::Error).map(|e| &e.detail),
+            "firstRow":report.entries.first().map(|e|e.display_lines(self.menu == Menu::EpubLog)),
         })
     }
 
@@ -34,7 +37,8 @@ impl Desk{
                     &PathBuf::from(format!("/Example/{i:05}.epub")),Outcome::Saved,"")).collect::<Vec<_>>();
                 items.push(LogEntry::new(Path::new("/Example/마지막 책.epub"),Outcome::Skipped,"원본 유지"));
                 items.push(LogEntry::new(Path::new("/Example/실패.epub"),Outcome::Error,"처리할 수 없음\n두 번째 문장"));
-                let mut report=Report::new("메타데이터 저장 결과",items);
+                let mut report=if op=="large" {Report::new("메타데이터 저장 결과",items)}
+                    else {Report::archive("압축 파일 구조 정리 결과",items)};
                 if op!="large"{
                     report.cancelled=op=="cancel";
                     report.forward(Tab::Renamer,vec![profile::root().join("missing.cbz")]);
@@ -77,8 +81,11 @@ impl Desk{
             "plain"=>self.activate_result(Control::Format,w,cx),
             "copy"=>self.activate_result(Control::Copy,w,cx),
             "next"=>self.activate_result(Control::Continue,w,cx),
-            "last"|"none"|"empty"|"reason"=>{
-                let value=match op{"last"=>"마지막","none"=>"ZZZZZZZ","reason"=>"두 번째",_=>""};
+            "last"|"none"|"empty"|"reason"|"error-line"=>{
+                let value=match op{
+                    "last"=>"마지막","none"=>"ZZZZZZZ","reason"=>"두 번째",
+                    "error-line"=>"실패.epub - 처리할 수 없음",_=>"",
+                };
                 self.focus_result(Control::Search,w,cx);
                 self.work.results.input.update(cx,|q,cx|q.set(value,w,cx));
             }

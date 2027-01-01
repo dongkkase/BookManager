@@ -36,7 +36,7 @@ impl Editor {
     }
 
     pub(super) fn accepts_drop(&self) -> bool {
-        (self.tab == Tab::Upload || self.google()) && !self.busy && self.source_picker.is_none()
+        (self.tab == Tab::Upload || self.google()) && !self.busy && self.source_cursor().is_none()
     }
 
     pub(super) fn reset_results(&mut self) {

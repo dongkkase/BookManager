@@ -8,7 +8,6 @@ pub(crate) mod table;
 pub(crate) mod export;
 pub(crate) mod disk;
 mod editor;
-pub(crate) use editor::LayoutField;
 pub use table::{Table, Layouts};
 
 pub const FIELDS: [(&str, &str, u16); 24] = [

@@ -124,6 +124,10 @@ Supertonic 3 (로컬)	Supertonic 3 (Local)	Supertonic 3（ローカル）
 전체권수	Vol Count	全巻数
 등록된 표지가 없습니다.	No cover has been added.	表紙が登録されていません。
 표지 이미지 선택	Choose cover image	表紙画像を選択
+오디오북 표지 이미지 선택	Select Audiobook Cover Image	オーディオブックの表紙画像を選択
+오디오북 썸네일 내보내기	Export Audiobook Thumbnail	オーディオブックのサムネイルを書き出す
+선택한 이미지를 표지로 사용할 수 없습니다.	The selected image cannot be used as a cover.	選択した画像を表紙として使用できません。
+표지 파일 선택 창을 열지 못했습니다.	Could not open the cover file dialog.	表紙のファイル選択画面を開けませんでした。
 이미지 크게 보기	Open image preview	画像を大きく表示
 표지 삭제	Remove Cover	表紙を削除
 저장하면 TXT 표지가 삭제됩니다.	Save metadata to remove the TXT cover.	保存するとTXTの表紙が削除されます。
@@ -500,6 +504,8 @@ ComicInfo.xml 저장 성공.	Saved ComicInfo.xml successfully.	保存しまし�
 저장 경로 수정	Edit destination	保存先を編集
 압축 평탄화 실행	Flatten archives	階層解除を実行
 압축 평탄화 완료	Archives flattened	階層解除完了
+압축 파일 구조 정리 결과	Archive Organizer results	アーカイブ構成整理の結果
+내부 파일명 변경 결과	Archive renaming results	内部ファイル名の変更結果
 내부 파일명 변경 완료	Files renamed in archive	内部ファイル名の変更完了
 저장하지 않은 변경	Unsaved changes	未保存の変更
 찾기 및 바꾸기	Find and replace	検索と置換
@@ -1048,7 +1054,7 @@ Supertonic 낭독 스타일	Supertonic reading styles	Supertonicの読み上げ�
 끔	Off	オフ
 작업이 끝난 뒤 다시 적용해 주세요.	Try applying again when the task finishes.	処理の終了後にもう一度適用してください。
 저장 중 편집한 항목은 아직 적용 전입니다.	Edits made while saving are still pending.	保存中に編集した項目はまだ適用されていません。
-파일 작업 목록을 초기화했습니다.	File task lists cleared.	ファイル作業の一覧をクリアしました。
+설정 변경으로 작업 목록을 초기화했습니다.	Task lists were reset because settings changed.	設定変更により作業リストを初期化しました。
 하드웨어 가속은 기존 앱을 다시 시작한 뒤 반영됩니다.	Restart the legacy app to apply hardware acceleration.	従来版を再起動するとハードウェアアクセラレーションの設定が反映されます。
 기존 앱 하드웨어 가속	Hardware acceleration in the legacy app	従来版のハードウェアアクセラレーション
 기존 앱을 다시 시작하면 반영됩니다. 이 앱은 그래픽 가속을 사용합니다.	Restart the previous app to apply this change. This app uses graphics acceleration.	従来版を再起動すると反映されます。このアプリではグラフィックアクセラレーションを使用します。
@@ -1863,6 +1869,11 @@ YouTube에서 보기	Watch on YouTube	YouTube で視聴
 재생 완료	Playback finished	再生終了
 오디오 없음	No audio	音声なし
 본문 오디오	Book audio	本文の音声
+책 속 오디오	Book audio	本のオーディオ
+정지됨	Paused	停止中
+오디오를 재생할 수 없습니다	Cannot play this audio	オーディオを再生できません
+현재 본문에 오디오가 없습니다	No audio in this passage	現在の本文に音声はありません
+TTS 재생 중	TTS is playing	TTS再生中
 같은 글	Same text	同じ文章
 새 문장	New sentence	新しい文
 낭독 설정을 읽지 못했습니다. 기존 설정 파일을 확인하세요.	Could not load read-aloud settings. Check the existing settings file.	読み上げ設定を読み込めません。既存の設定ファイルを確認してください。
@@ -1947,8 +1958,7 @@ JPG · PNG · WebP · GIF · BMP  /  16 MB 이하	JPG · PNG · WebP · GIF · B
 컬렉션에 항목 {}개를 추가했습니다.	Added {} items to the collection.	コレクションに {} 件追加しました。
 서재 변경 저장 실패 · {}	Could not save library changes · {}	書庫の変更を保存できませんでした · {}
 원본 파일에도 저장	Also save to the original file	元のファイルにも保存
-평점 저장 실패 · {}	Could not save rating · {}	評価を保存できませんでした · {}
-DB에만 저장했습니다 · {}	Saved only to the database · {}	DB のみに保存しました · {}
+평점을 저장하지 못했습니다. {}	Could not save the rating. {}	評価を保存できませんでした。 {}
 파일 이름을 읽을 수 없습니다.	Cannot read the file name.	ファイル名を読み取れません。
 열 순서와 표시 설정을 적용했습니다.	Column order and visibility updated.	列の順序と表示設定を適用しました。
 표시할 열을 하나 이상 선택하세요.	Select at least one column.	表示する列を 1 つ以上選択してください。
@@ -2058,6 +2068,10 @@ Esc   닫기	Esc   Close	Esc   閉じる
 등록된 파일끼리 또는 폴더 하나만 선택하세요.	Select registered files or a single folder.	登録済みファイルまたはフォルダー 1 つを選択してください。
 복원 {}개 · 실패 {}개 · 중단 {}개. 남은 파일의 현재 이름과 변경 여부를 확인하세요.	{} restored · {} failed · {} stopped. Check the names and status of remaining files.	復元 {} 件 · 失敗 {} 件 · 中止 {} 件。残りのファイル名と変更状態を確認してください。
 {}개 항목의 경로를 변경했습니다.	Updated paths for {} items.	{} 件のパスを変更しました。
+{}개의 항목을 라이브러리로 이동했습니다.	Moved {} items to the library.	{} 個のアイテムをライブラリに移動しました。
+{}개의 파일을 시리즈 폴더로 이동했습니다.	Moved {} files to series folders.	{}個のファイルをシリーズフォルダに移動しました。
+{}개의 파일 이름을 변경했습니다.	Renamed {} files.	{} 個のファイル名を変更しました。
+파일 이름이 성공적으로 변경되었습니다.	File name changed successfully.	ファイル名が正常に変更されました。
 남은 임시 파일과 빈 폴더 정리를 확인하세요.	Check for leftover temporary files and empty folders.	残った一時ファイルと空フォルダーを確認してください。
 내용을 검색할 서재를 먼저 연결해 주세요.	Connect a library to search book contents.	本文を検索する書庫を先に接続してください。
 색인 상태를 확인할 수 없습니다. {}	Cannot check the index. {}	索引の状態を確認できません。{}
@@ -2229,9 +2243,9 @@ JPG, PNG, WebP, GIF 또는 BMP 파일을 선택하세요.	Choose a JPG, PNG, Web
 두 앱이 함께 쓰는 서재 DB에만 저장합니다.	Save only in the library database shared by both apps.	両アプリで共有する書庫 DB のみに保存します。
 이 앱의 서재 DB에만 저장합니다.	Save only in this app’s library database.	このアプリの書庫 DB のみに保存します。
 다른 창에서 평점을 변경했습니다. F5로 다시 확인하세요.	Rating changed in another window. Press F5 to reload.	別のウィンドウで評価が変更されました。F5 で再確認してください。
-파일과 DB에 평점을 저장하고 bak에 원본을 보관했습니다.	Rating saved in the file and database. The original is in bak.	ファイルと DB に評価を保存し、元のファイルを bak に保管しました。
-파일과 DB에 평점을 저장했습니다.	Rating saved to the file and database.	ファイルと DB に評価を保存しました。
-서재 DB에 평점을 저장했습니다.	Rating saved to the library database.	書庫 DB に評価を保存しました。
+파일에 평점을 저장했습니다.	Rating saved to the file.	ファイルに評価を保存しました。
+북매니저 DB에 평점을 저장했습니다.	Rating saved to the BookManager database.	BookManagerのDBに評価を保存しました。
+이 형식은 파일에 평점을 기록할 수 없습니다.	This format cannot store ratings in the file.	この形式では評価をファイルに保存できません。
 다른 창에서 서재를 변경했습니다. 새로 고침 후 다시 시도하세요.	Library changed in another window. Refresh and try again.	別のウィンドウで書庫が変更されました。更新して再試行してください。
 Catalog.sqlite를 읽을 수 없어 변경 전 서재를 엽니다. 저장은 일시 중지됩니다.	Unable to read Catalog.sqlite. Opening the previous library with saving paused.	Catalog.sqlite を読み込めないため、変更前の書庫を開きます。保存を一時停止します。
 컬렉션이 변경됐습니다. 새로 고침 후 다시 시도하세요.	Collection changed. Refresh and try again.	コレクションが変更されました。更新して再試行してください。
@@ -3148,7 +3162,8 @@ ZIP 재압축	Recompress ZIP	ZIPを再圧縮
 파일을 받을 도구를 먼저 선택하세요.	Choose a tool to receive files first.	先にファイルを受け取るツールを選択してください。
 대기 중인 파일 요청이 많습니다. 작업이 끝난 뒤 다시 시도하세요.	Too many files queued. Try again after processing.	待機中の要求が多いため、処理後に再試行してください。
 표지를 확인하고 있습니다	Checking cover	表紙を確認中
-표지 이미지는 한 장만 선택하세요. 기존 후보를 유지합니다.	Choose only one cover image. Current candidate kept.	表紙画像を1枚だけ選択してください。現在の候補を維持します。
+이미지 파일 한 개를 끌어 놓아 주세요.	Drop one local image file.	画像ファイルを1つドロップしてください。
+지원하지 않는 파일 {}개를 제외했습니다.	Skipped {} unsupported files.	未対応のファイル{}件を除外しました。
 지원하는 파일이 없어 기존 작업 목록을 유지합니다.	No supported files. Current queue kept.	対応ファイルがないため作業リストを維持します。
 작업 목록에 {}개를 추가했습니다.	Added {} items to the queue.	作業リストに{}件追加しました。
 폴더·CBZ 경로 확인	Checking folder and CBZ paths	フォルダー・CBZパス確認
@@ -4214,6 +4229,7 @@ JPEG 압축과 WebP 변환에 적용할 품질입니다. 권장 범위는 80~85%
 가나다 ABC 123 · 편안한 책 관리	ABC 123 · Comfortable book management	あいう ABC 123 · 快適な本の管理
 선택한 글꼴과 크기의 미리보기	Preview of the selected font and size	選択したフォントとサイズのプレビュー
 애니메이션	Animations	アニメーション
+최적화·저장 버튼 효과음	Optimize and Save button sounds	最適化・保存ボタンの効果音
 시스템 설정 따르기	Follow system setting	システム設定に従う
 애니메이션 켜기	Enable animations	アニメーションを有効にする
 동작 줄이기	Reduce motion	動きを減らす
@@ -4713,7 +4729,10 @@ Supertonic 3 모델 약 {}MB를 다운로드할까요? 모델은 Supertonic Open
 파일 {}개 · {}	{} files · {}	ファイル {} 件 · {}
 파일 수와 용량 집계 중…	Counting files and calculating size…	ファイル数とサイズを集計中…
 파일 수와 용량 확인 불가	File count and size unavailable	ファイル数とサイズを確認できません
-추가 방식 선택	Select Add Method	追加方法の選択
+추가 방식 선택	Choose Add Mode	追加方法を選択
+표지 작업 목록에 기존 파일이 있습니다. 폴더 탭에서 선택한 파일을 어떻게 추가할까요?	The cover task list already contains files. How would you like to add the files selected in the Folder tab?	表紙の作業一覧に既存のファイルがあります。フォルダタブで選択したファイルをどのように追加しますか？
+기존 목록에 추가	Add to the existing list	既存の一覧に追加
+기존 목록 전체 비우고 추가	Clear the list and add files	既存の一覧を空にして追加
 파일이 선택되었습니다.	Files were dropped.	ファイルが選択されました。
 선택한 파일이 포함된 '폴더 전체(시리즈)'를 추가하시겠습니까?	Add the entire folder (Series)?	選択したファイルが含まれる「フォルダ全体(シリーズ)」を追加しますか？
 • Yes: 파일이 속한 폴더의 모든 압축파일 함께 추가	• Yes: Add all archives in the folder	• Yes: フォルダ内のすべてのアーカイブを一緒に追加
@@ -4833,6 +4852,8 @@ EPUB 표지 변경을 취소했습니다.	Canceled the EPUB cover change.	EPUB �
 TXT 표지 변경을 취소했습니다.	Canceled the TXT cover change.	TXT の表紙の変更を取り消しました。
 저장하면 오디오북 썸네일이 교체됩니다.	Save metadata to replace the audiobook thumbnail.	保存するとオーディオブックのサムネイルが置き換わります。
 오디오북 썸네일 변경을 취소했습니다.	Canceled the audiobook thumbnail change.	オーディオブックのサムネイルの変更を取り消しました。
+오디오북 썸네일을 저장했습니다.	The audiobook thumbnail was saved.	オーディオブックのサムネイルを保存しました。
+오디오북 썸네일 저장에 실패했습니다.	Could not save the audiobook thumbnail.	オーディオブックのサムネイルを保存できませんでした。
 EPUB 내부 이미지 선택	Choose an image from the EPUB	EPUB 内の画像を選択
 로컬 이미지 선택	Choose a local image	ローカル画像を選択
 표지 변경 취소	Undo cover change	表紙の変更を取り消す
@@ -4891,6 +4912,11 @@ PDF 문서	PDF Document	PDF 文書
 모든 책 종류의 검색 캐시를 비우고 현재 검색을 다시 실행합니다. 제외 설정은 유지됩니다.	Clear the search cache for all book types and run the current search again. Exclusion settings are kept.	すべての種類の検索キャッシュを消去し、現在の検索を再実行します。除外設定は保持されます。
 모든 책 종류의 검색 캐시를 비웁니다. 제외 설정은 유지됩니다.	Clears the search cache for all book types and keeps the filters.	すべての種類の検索キャッシュを消去します。除外設定は維持されます。
 저장 중...	Saving...	保存中...
+삭제 중...	Deleting...	削除中...
+초기화 중...	Clearing...	初期化中...
+API 캐시 초기화 실패: {}	Failed to clear API cache: {}	APIキャッシュの初期化に失敗しました: {}
+현재 입력한 검색어로 다시 검색합니다. 검색처 · {}	The current search text will be sent to {} to search again.	現在の入力内容で再検索します。検索先 · {}
+설정 저장 실패: {}	Failed to save settings: {}	設定保存失敗: {}
 모두 저장 · {}	Save All · {}	すべて保存 · {}
 현재 책 저장 · {}	Save current book · {}	現在の本を保存 · {}
 조회할 제목을 입력하세요.	Enter a title to search for.	検索するタイトルを入力してください。
@@ -4901,6 +4927,7 @@ EPUB 이미지 로드 중...	Loading EPUB images…	EPUB の画像を読み込�
 모든 API 검색에 실패했습니다.	All API searches failed.	すべてのAPI検索に失敗しました。
 검색 소스	Search source	検索先
 AI 원제 찾기	Find Original Title	AIで原題を検索
+찾는 중...	Identifying...	検索中...
 {} 페이지	Page {}	{} ページ
 ↑ ↓ 결과 이동 · 선택한 정보는 일괄 편집에만 채웁니다.	↑ ↓ Navigate · Selection fills the batch editor only.	↑ ↓ 結果の移動 · 選択した情報は一括編集にのみ反映されます。
 빠른 표시를 위해 검색 결과는 7일간 캐싱됩니다.	Results are cached for 7 days.	高速表示のため検索結果は7日間キャッシュされます。
@@ -4918,6 +4945,8 @@ AI 원제 찾기	Find Original Title	AIで原題を検索
 중복된 경로는 저장 시 다시 확인합니다.	Paths are checked again at save time.	保存時にパスを再確認します。
 저장 경로가 서로 다릅니다	Output paths differ	保存先が異なります
 폴더명이 복사되었습니다.	Folder name copied.	フォルダ名をコピーしました。
+폴더명을 복사하지 못했습니다.	Could not copy the folder name.	フォルダ名をコピーできませんでした。
+Everything 검색을 열지 못했습니다. Everything 설치 및 연결 설정을 확인해주세요.	Could not open Everything search. Check that Everything is installed and its protocol handler is configured.	Everything検索を開けませんでした。Everythingのインストールと連携設定を確認してください。
 책제목	Title	タイトル
 중복된 출력은 저장 시 자동으로 번호를 붙입니다. 눌러서 해당 항목으로 이동합니다.	Conflicting outputs are numbered when saved. Click to go to the next match.	重複する出力は保存時に自動で連番を付けます。クリックで次の該当項目に移動します。
 저장 경로의 폴더명 복사	Copy output folder name	保存先のフォルダ名をコピー
@@ -5402,6 +5431,7 @@ DB 전용	DB only	DBのみ
 변환 파일	Converted copy	変換したファイル
 파일에 저장	In file	ファイルに保存
 여기에 이미지를 놓으세요	Drop an image here	ここに画像をドロップ
+이미지 파일이나 브라우저의 이미지를 끌어 놓으세요. Ctrl+V 또는 Cmd+V로 복사한 이미지 또는 이미지 주소를 붙여넣을 수도 있습니다.	Drop an image file or an image from your browser. You can also press Ctrl+V or Cmd+V to paste a copied image or image URL.	画像ファイルやブラウザーの画像をドロップしてください。Ctrl+VまたはCmd+Vを押すと、コピーした画像や画像URLも貼り付けられます。
 이미지 또는 주소 붙여넣기	Paste an image or URL	画像またはURLを貼り付け
 같은 폴더에서 체크한 파일에 적용	Apply to checked files in the same folder	同じフォルダー内のチェックしたファイルに適用
 체크한 파일마다 지정한 표지 적용	Use each checked file’s cover	チェックしたファイルごとに指定した表紙を適用
@@ -5909,6 +5939,11 @@ CSV 데이터 내보내기가 완료되었습니다.	CSV export completed.	CSV�
 옵션	Option	オプション
 {}개 경로	{} paths	{}件のパス
 라이브러리 이동 준비 중...	Preparing library move...	ライブラリ移動を準備中...
+이동 경로 확인 중... ({}개)	Checking move paths... ({})	移動パスを確認中... ({}件)
+{} 라이브러리로 이동 중... ({}개)	Moving to {} library... ({})	{} ライブラリへ移動中... ({}件)
+{} 라이브러리로 이동 중... ({}/{}개, {}%)	Moving to {} library... ({}/{}, {}%)	{} ライブラリへ移動中... ({}/{}件、{}%)
+라이브러리 인덱싱 중...	Indexing library...	ライブラリをインデックス作成中...
+목록 갱신 중...	Refreshing list...	リストを更新中...
 Source (현재 경로)	Source Path	ソース (現在のパス)
 Destination (이동할 경로)	Destination Path	宛先 (移動先のパス)
 파일 이름 중복	File Conflict	ファイルの競合

@@ -5,6 +5,7 @@ pub(super) const MODES:[Motion;3]=[Motion::System,Motion::Full,Motion::Reduced];
 
 impl Panel {
     pub(crate) fn saved_motion(&self)->Motion {self.saved.motion()}
+    pub(crate) fn comic_button_sound(&self) -> bool { self.saved.comic_button_sound }
 }
 
 impl Desk {
@@ -81,7 +82,8 @@ impl Desk {
             .child(self.font_sample(cx))
             .child(self.form_select(List::Motion,"애니메이션",cx))
             .when(p.draft.local_motion.is_some(),|n|n.child(form::copy(
-                if self.lib.shared.is_some() {"이전 버전에서 고른 화면 효과입니다. 여기서 선택해 적용하면 두 앱이 같은 설정을 사용합니다."}else{"이전 버전의 화면 효과를 사용 중입니다."},c)));
+                if self.lib.shared.is_some() {"이전 버전에서 고른 화면 효과입니다. 여기서 선택해 적용하면 두 앱이 같은 설정을 사용합니다."}else{"이전 버전의 화면 효과를 사용 중입니다."},c)))
+            .child(self.form_switch(ComicSound, p.draft.comic_button_sound, "최적화·저장 버튼 효과음", "", cx));
         let sound=self.form_group("작업 완료 알림")
             .child(self.form_switch(Play,a.play_sound,"작업 완료 알림음 재생","",cx))
             .child(self.form_select(List::Sound,"완료 알림 소리",cx).mt(px(6.)));

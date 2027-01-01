@@ -216,6 +216,41 @@ impl Desk {
         });
         let movement=|position|PlatformInput::MouseMove(MouseMoveEvent {position,pressed_button:Some(MouseButton::Left),modifiers});
         let up=|position|PlatformInput::MouseUp(MouseUpEvent {position,button:MouseButton::Left,click_count:1,modifiers});
+        let drop_position = |mode: &str| {
+            let (top, height) = self.drop_area();
+            let (x, y) = match mode {
+                "body" => (0.25, 0.2), "replace" => (0.5, 0.15), "append" => (0.5, 0.65),
+                _ => unreachable!(),
+            };
+            point(px(self.width * x), self.titlebar + px(top + height * y))
+        };
+        if let Some(action) = op.strip_prefix("organize-gesture-queue-") {
+            assert!(self.automated && (self.lib.shared.is_none()
+                || runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap()));
+            let (mode, items) = action.split_once('-').unwrap();
+            let position = drop_position(mode);
+            if items == "submit" {
+                return vec![PlatformInput::FileDrop(FileDropEvent::Submit { position }),
+                    PlatformInput::FileDrop(FileDropEvent::Ended)];
+            }
+            let dir = if self.lib.shared.is_some() {
+                profile::root().parent().unwrap().join("books/drop")
+            } else {
+                profile::root().join("drop")
+            };
+            let mut events = Vec::new();
+            let items = if let Some(next) = items.strip_prefix("reenter-") {
+                events.push(PlatformInput::FileDrop(FileDropEvent::Exited));
+                next
+            } else { items };
+            let paths = ExternalPaths(items.split('+').map(|name| {
+                assert!(matches!(name, "A.cbz" | "B.cbz" | "C.cbz" | "A.epub" | "B.epub" | "C.epub" | "bad.zip" | "series"));
+                dir.join(name)
+            }).collect());
+            events.push(PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }));
+            events.push(PlatformInput::FileDrop(FileDropEvent::Pending { position }));
+            return events;
+        }
         if let Some(action) = op.strip_prefix("organize-gesture-contact-") {
             let (stage, which) = action.split_once('-').unwrap();
             let (id, letter) = match which {
@@ -236,9 +271,8 @@ impl Desk {
         if let Some(action) = op.strip_prefix("organize-gesture-carry-") {
             assert!(self.automated && self.lib.shared.is_none() && self.dragged_item());
             let (stage, target) = action.split_once('-').unwrap();
-            let at = if target == "body" {
-                let (top, height) = self.drop_area();
-                point(px(self.width * 0.25), self.titlebar + px(top + height * 0.2))
+            let at = if matches!(target, "body" | "replace" | "append") {
+                drop_position(target)
             } else {
                 self.work.transfer.tab_center(ORDER.into_iter().find(|tab| tab.id() == target).unwrap())
             };

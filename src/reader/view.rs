@@ -635,8 +635,15 @@ impl Render for Reader {
                     Some(("lookup-choice", _)) if keyboard => controls.index(w).map(|i| Button::Panel("lookup-choice", i)),
                     _ => None,
                 };
-                let mut content = controls.render(chrome().accent, || self.render_body(focused_thumb, w, cx));
+                let audio_focus = keyboard && active.is_some_and(|(name, _)| name == "epub-audio");
+                let mut content = controls.render(chrome().accent, || self.render_body(focused_thumb, audio_focus, w, cx));
                 if let Some(menu) = self.style_popup(&controls, w, cx) {
+                    content = content.child(menu);
+                }
+                if let Some(menu) = self.scroll_popup(&controls, w, cx) {
+                    content = content.child(menu);
+                }
+                if let Some(menu) = self.track_popup(&controls, w, cx) {
                     content = content.child(menu);
                 }
                 if (w.last_input_was_keyboard() || speech_hint) && let Some((bounds, text)) = controls.hint(w) {
@@ -716,7 +723,7 @@ impl Reader {
         else {self.finish();w.remove_window();}
     }
 
-    fn render_body(&mut self, focused_thumb: Option<usize>, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn render_body(&mut self, focused_thumb: Option<usize>, audio_focus: bool, w: &mut Window, cx: &mut Context<Self>) -> Div {
         self.titlebar = crate::titlebar::height(w).into();
         let dims=crate::titlebar::viewport(w);
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
@@ -833,7 +840,13 @@ impl Reader {
             root=root.child(self.return_link(cx));
         }
         if self.soundtrack.enabled && self.panel==Panel::None {
-            root=self.sound_controls(root,cx);
+            root = self.sound_controls(root, audio_focus, reduced, w, cx);
+        } else if self.soundtrack.enabled {
+            self.soundtrack.dismiss();
+            self.soundtrack.surface = None;
+            self.soundtrack.hovered = false;
+            self.soundtrack.opacity = Visibility::default();
+            self.soundtrack.playing_since = None;
         }
         for (side, progress, tab) in [(self.chrome_motion.last_side, side_slide, 4), (Panel::Settings, settings_slide, 5)] {
             if progress <= 0. { continue; }

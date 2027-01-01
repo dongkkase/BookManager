@@ -214,7 +214,7 @@ impl Desk {
             return;
         }
         let Some(v) = &self.work.imaging else { self.menu = Menu::None; return; };
-        let limit = self.preview_limit(w, v.dimensions());
+        let limit = self.preview_limit(w, v);
         let v = self.work.imaging.as_mut().unwrap();
         v.update_focus(w, cx);
         v.dirty |= limit != v.preview_limit;

@@ -12,7 +12,7 @@ impl Desk {
             "depth":dest.trail.len(),"entries":dest.entries.len(),"more":dest.more.is_some(),
             "error":dialog.error.is_some(),"large":dialog.large,
             "bodyOverflow": f32::from(dialog.body.max_offset().y),"bodyOffset": f32::from(-dialog.body.offset().y),
-            "filesVisible":dialog.show_files,"sources":dialog.sources,"row":dialog.review_row,"choice":dialog.picker.cursor,
+            "filesVisible":dialog.show_files,"sources":dialog.sources,"row":dialog.review_row,"choice":dialog.peer_cursor(),
             "destinationRow":dialog.dest_row,
             "selectedChars":self.passages.count(),
             "lastFileBottom": last.map(|r| f32::from(r.bottom() - dialog.rows.scroll.bounds().bottom())),

@@ -352,12 +352,13 @@ impl Reader {
             return true;
         }
         let typing = field.is_some();
+        if !typing && self.soundtrack.enabled && self.sound_key(e, w, cx) { return true; }
         if !typing && !cmd && !mods.alt && matches!(self.panel, Panel::BookmarkEditor | Panel::BookmarkMenu)
             && key == "tab" && self.bookmark_tab(mods.shift, w, cx) {
             return true;
         }
         if !cmd && self.style_key(e, w, cx) { return true; }
-        if !cmd && !mods.alt && self.scrolling() && self.scroll_control_key(key, w, cx) { return true; }
+        if !cmd && self.scrolling() && self.scroll_control_key(e, w, cx) { return true; }
         let current = self.controls.current(w).map(|(name, _)| name);
         if current == Some("tray") && !cmd && !mods.alt && matches!(key, "left" | "right") {
             self.move_strip(if key == "left" { 40. } else { -40. }, 0.);
@@ -462,16 +463,12 @@ impl Reader {
                     }
                 }
             }
-            if self.panel == Panel::None && !self.voice.open && !typing && !in_bar && !scroll_tool && self.scroller.menu.is_none()
+            if self.panel == Panel::None && !self.voice.open && !typing && !in_bar && !scroll_tool && self.scroller.active_menu().is_none()
                 && !self.soundtrack.menu && self.facing.menu.is_none() {
                 if !e.is_held { self.action(Action::Toolbar, w, cx); }
             } else {
                 if self.scroller.editing.is_some() && self.scroll_input.focus_handle(cx).is_focused(w) {
                     self.commit_amount(cx);
-                }
-                if let Some((option, _)) = self.scroller.menu.take() {
-                    option.change(self.scroller.cursor, &mut self.prefs);
-                    self.save();
                 }
                 let menu = self.paper_open && self.controls.step_menu("paper-select", "paper", mods.shift, w, cx)
                     || self.typefaces.open && self.controls.step_menu("font-select", "typeface", mods.shift, w, cx);
@@ -495,7 +492,7 @@ impl Reader {
         // Escape stops scrolling from the page. The floating controls and
         // slide navigation keep their own focus while the page moves.
         if key == "escape" && self.panel == Panel::None && self.scrolling()
-            && self.scroller.menu.is_none() && (scroll_tool || in_bar) {
+            && self.scroller.active_menu().is_none() && (scroll_tool || in_bar) {
             return true;
         }
         if typing || key == "escape" { return false; }

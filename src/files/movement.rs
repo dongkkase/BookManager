@@ -206,6 +206,7 @@ impl Draft {
 
     pub fn plan(&self,cleanup:bool)->Result<Plan> {
         let mut result=Vec::<Change>::new();
+        let mut preserved = Vec::new();
         let mut assigned=HashMap::new();
         for row in &self.rows {
             let mut change=row.change.clone();
@@ -225,6 +226,7 @@ impl Draft {
                             // destination matches a file that was only in the plan.
                             change.to=c.alternative.clone();
                         } else if !c.planned {
+                            if self.target.is_some() { preserved.push(result.len()); }
                             result.push(Change {from:c.other.clone(),to:c.alternative.clone(),version:c.version.clone()});
                         }
                     }
@@ -236,6 +238,7 @@ impl Draft {
         ensure!(!result.is_empty(),"이동할 항목이 없습니다.");
         let mut plan=Plan::new(result);
         plan.target=self.target.clone();
+        plan.preserved = preserved;
         if cleanup && self.target.is_some() {plan.cleanup=self.clean.iter().cloned().collect();}
         Ok(plan)
     }
@@ -292,6 +295,8 @@ mod tests {
         draft.choose(Choice::Replace,true);
         let plan=draft.plan(true)?;
         assert_eq!(plan.rows.len(),3);
+        assert_eq!(plan.preserved, [0]);
+        assert_eq!(plan.rows.len() - plan.preserved.len(), draft.counts().0);
         let profile=root.join("profile");
         crate::profile::ensure_private(&profile)?;
         plan.validate(std::slice::from_ref(&root),&[&profile],&p)?;

@@ -68,7 +68,7 @@ impl Archive {
             let entry=zip.by_index_raw(i)?;
             let name=record.name.nfc().collect::<String>();
             ensure!(!entry.is_symlink() && valid_name(&name) && seen.insert(name.clone()) &&
-                entry.name_raw()==record.name.as_bytes(),"EPUB 경로 중복, 링크 또는 지원하지 않는 이름이 있습니다.");
+                !record.unicode_path && entry.name_raw()==record.name.as_bytes(),"EPUB 경로 중복, 링크 또는 지원하지 않는 이름이 있습니다.");
             let h=&record.header;
             ensure!(word(h,8)&!0x80e==0 && (word(h,10)==8 || word(h,10)==0 && entry.size()==entry.compressed_size()),
                 "암호화되었거나 지원하지 않는 ZIP 압축 방식입니다.");

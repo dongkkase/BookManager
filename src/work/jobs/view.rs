@@ -292,6 +292,21 @@ impl Panel{
 
     fn message(&self) -> String {
         let n = &self.status;
+        if let Some(target) = &n.movement {
+            if n.stopped { return interface::tr("중단 처리 중...").to_owned(); }
+            return match n.phase.as_str() {
+                "" => interface::tr("라이브러리 이동 준비 중...").to_owned(),
+                "변경 전 확인" => interface::translated!("이동 경로 확인 중... ({}개)", target.count),
+                "새 경로 적용" => {
+                    let done = n.done.min(target.count);
+                    let percent = (done as f64 * 100. / target.count.max(1) as f64).round() as usize;
+                    interface::translated!("{} 라이브러리로 이동 중... ({}/{}개, {}%)", &target.name, done, target.count, percent)
+                }
+                "이력 및 서재 저장" => interface::tr("라이브러리 인덱싱 중...").to_owned(),
+                "목록 갱신 중..." => interface::tr("목록 갱신 중...").to_owned(),
+                _ => interface::translated!("{} 라이브러리로 이동 중... ({}개)", &target.name, target.count),
+            };
+        }
         match n.scan {
             Some(Scan::Searching { searched, seconds }) => return interface::translated!(
                 "라이브러리 인덱싱 중... (검색: {} / 대상 발견: {}개 / 경과: {}초)", searched, n.done, seconds),
@@ -312,6 +327,7 @@ impl Panel{
                 return interface::tr("중단 처리 중...").to_owned();
             }
             if let Some(index) = n.archive_index {
+                if !n.phase.is_empty() { return interface::tr(&n.phase).to_owned(); }
                 return if title == "압축 평탄화" {
                     interface::translated!("[{}/{}] 처리 중: {}", index, n.total, &n.current)
                 } else {

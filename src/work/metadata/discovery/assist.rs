@@ -49,7 +49,7 @@ impl Pending {
 pub(super) struct Assist {
     pub translated:bool,
     pub result:Option<Hit>,
-    pub busy:bool,
+    pub(super) running: Option<Request>,
     confirm:Option<Approval>,
     pub(super) preview:Option<Picture>,
     language:usize,
@@ -61,9 +61,9 @@ impl Desk {
         let state=&mut self.work.metadata;
         let Some(v)=state.explorer.session.as_mut() else {return false;};
         let a=&mut v.assist;
-        if a.confirm.is_none() && !a.busy {return false;}
-        if a.busy {state.lookup.cancel();}
-        a.busy=false;
+        if a.confirm.is_none() && a.running.is_none() {return false;}
+        if a.running.is_some() {state.lookup.cancel();}
+        a.running = None;
         a.confirm=None;
         a.status.clear();
         if let Some(pic)=a.preview.take() {cx.drop_image(pic,Some(w));}
@@ -81,7 +81,7 @@ impl Desk {
         let state=&mut self.work.metadata;
         let d=&mut state.explorer;
         let Some(v)=d.session.as_mut() else {return;};
-        if d.saving || state.lookup.pending || v.image_pending || v.assist.confirm.is_some() || v.assist.busy {return;}
+        if d.saving || state.lookup.pending || v.image_pending || v.assist.confirm.is_some() || v.assist.running.is_some() {return;}
         if request!=Request::Identify && v.hit().is_none() {return;}
         self.focus.focus(w,cx);
         let index=v.current();
@@ -101,7 +101,7 @@ impl Desk {
         a.confirm=Some(Approval{path:path.clone(),task:request,recipient:d.policy.recipient(request),index,
             original:index.map(|i|v.results.items[i].clone())});
         if request==Request::Identify {
-            a.busy=true;
+            a.running = Some(request);
             a.status="해당 파일의 표지를 불러오고 있습니다…".into();
             let (id,_)=state.lookup.begin();
             let guard=path.clone();
@@ -125,7 +125,7 @@ impl Desk {
                     if let Some(v)=&mut state.explorer.session {
                         let a=&mut v.assist;
                         a.preview=preview;
-                        a.busy=false;
+                        a.running = None;
                         a.status.clear();
                         if a.preview.is_none() {a.confirm=None;a.status="표지를 읽을 수 없습니다.".into();}
                     }
@@ -142,7 +142,7 @@ impl Desk {
         let state=&self.work.metadata;
         let d=&state.explorer;
         let v=d.session.as_ref()?;
-        if v.assist.busy || d.saving || state.lookup.pending {return None;}
+        if v.assist.running.is_some() || d.saving || state.lookup.pending {return None;}
         let prompt=v.assist.confirm.as_ref()?;
         if *path!=prompt.path || state.bound.as_ref()!=Some(path) || !prompt.matches(v)
             || prompt.recipient!=d.policy.recipient(prompt.task) || prompt.task==Request::Identify && v.assist.preview.is_none() {
@@ -153,7 +153,7 @@ impl Desk {
         let a=&mut state.explorer.session.as_mut()?.assist;
         let approval=a.confirm.take()?;
         let picture=a.preview.clone();
-        a.busy=true;
+        a.running = Some(approval.task);
         a.status=crate::interface::translated!("{} 응답을 기다리고 있습니다…",approval.recipient);
         let (id,cancel)=state.lookup.begin();
         cx.notify();
@@ -182,7 +182,7 @@ impl Desk {
         let Some(v)=state.explorer.session.as_mut() else {return;};
         let applies=approval.matches(v);
         let a=&mut v.assist;
-        a.busy=false;
+        a.running = None;
         a.status.clear();
         if let Some(pic)=a.preview.take() {cx.drop_image(pic,Some(w));}
         if applies {
@@ -220,7 +220,7 @@ impl Desk {
     fn next_assist_language(&mut self,_:&mut Window,cx:&mut Context<Self>) {
         if let Some(v)=self.work.metadata.explorer.session.as_mut() {
             let a=&mut v.assist;
-            if a.busy || a.confirm.as_ref().is_some_and(|request| request.task == Request::Identify) { return; }
+            if a.running.is_some() || a.confirm.as_ref().is_some_and(|request| request.task == Request::Identify) { return; }
             a.language=(a.language+1)%LANGUAGES.len();
             if let Some(confirm) = &mut a.confirm {
                 confirm.task = Request::Translate(LANGUAGES[a.language].0);
@@ -238,7 +238,7 @@ impl Desk {
         let a=&v.assist;
         let mut controls=row().gap(px(7.)).w_full().flex_none();
         let cancel=button(outline(c).child(label("취소",12.,560.,c.muted)),"cancel-assist",c,cx,|s,w,cx|{s.end_assist(w,cx);});
-        if a.busy {
+        if a.running.is_some() {
             return (controls.child(line(a.status.clone(),12.,590.,c.muted)).child(grow()).child(cancel),40.);
         }
         if let Some(approval)=a.confirm.as_ref() {

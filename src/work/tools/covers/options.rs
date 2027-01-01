@@ -62,13 +62,6 @@ impl Desk {
         t.prefs.policy.list(t.media())
     }
 
-    pub(in crate::work::tools) fn art_provider_enabled(&self, i: usize) -> bool {
-        let t = &self.work.tools.covers;
-        self.art_providers().get(i).is_some_and(|&item| {
-            item == Provider::Unified || t.prefs.policy.targets(t.media(), item).is_ok()
-        })
-    }
-
     pub(in crate::work::tools) fn cover_choice(&self, slot: usize) -> usize {
         let t = &self.work.tools.covers;
         match slot {
@@ -90,7 +83,6 @@ impl Desk {
             3 => {
                 let media = t.media();
                 let Some(item) = t.prefs.policy.list(media).get(index).copied() else { return; };
-                if item != Provider::Unified && t.prefs.policy.targets(media, item).is_err() { return; }
                 if t.source() != item { t.search.reset(w, cx); }
                 t.prefs.selected = Some(item);
             }

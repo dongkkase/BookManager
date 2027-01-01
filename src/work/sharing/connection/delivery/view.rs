@@ -331,7 +331,6 @@ impl Desk {
                 .when(self.keys.focus_visible(self.work.share.gate.root(), w), |n| {
                     let radius = f32::from(c.card_radius());
                     n.child(visible_ring(c.accent, if radius > 0. { radius + 4. } else { 0. }, 4.))
-                }))
-            .children(self.peer_options(t, w, cx)))
+                })))
     }
 }

@@ -118,6 +118,9 @@ impl Desk {
         let control = keyboard::click_with_focus(node, id, Some(handle), cx, move |s, w, cx|
             s.context_action(kind, action, w, cx));
         let control = self.bar_button(control, BarButton::ToolAction("chapter-context", i), cx);
+        let control = if action == Action::Indent {
+            self.tool_select_input(control, Menu::ToolChoice(ToolChoice::Writer(Choice::First)), cx)
+        } else { control };
         keyboard::checked(active);
         let title = match action {
             Action::Indent => interface::tr(rack::INDENT_HINT).to_owned(),
@@ -172,7 +175,7 @@ impl Desk {
         let sub = match tools.panel { Some(Panel::Rows) => actions::ROWS, Some(Panel::Cols) => actions::COLS, _ => &[] };
         let c = self.c;
         let at = tools.selection.start;
-        let indent_open = self.menu.writer_select() && self.keys.chapter_indent_open() && w.last_input_was_keyboard();
+        let indent_open = self.menu.tool_select() && self.keys.chapter_indent_open() && w.last_input_was_keyboard();
         let state = State { s, tools, kind, indent_open, marks: s.marks(at) };
         let mut bar = row().w_full().flex_none().flex_wrap().gap(px(2.));
         let mut widths = Vec::with_capacity(items.len() + 1);

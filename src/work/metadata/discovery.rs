@@ -20,10 +20,12 @@ pub(super) struct Explorer {
     catalog:Option<Shared>,
     pub(super) loading:bool,
     pub(super) saving:bool,
+    cache_error: String,
     policy:Policy,
     back:bool,
     form:Option<Form>,
     backdrop: crate::style::Visibility,
+    entrance: crate::style::Visibility,
     size:Option<(f32,f32)>,
     pending_page:Option<usize>,
     return_focus: Option<FocusHandle>,
@@ -170,7 +172,9 @@ impl Desk {
         let state=&mut self.work.metadata;
         let d=&mut state.explorer;
         if !present {
+            if self.menu != Menu::MetaFilters { d.cache_error.clear(); }
             d.backdrop = Default::default();
+            d.entrance = Default::default();
             if !d.titles.is_empty() {d.titles=Default::default();}
         }
         if !matches!(self.menu,Menu::MetaSearch|Menu::MetaSources|Menu::MetaFilters|Menu::MetaCover) {
@@ -237,12 +241,14 @@ impl Desk {
             query_for(file)
         } else { self.metadata_query().read(cx).content.trim().to_string() };
         if term.is_empty() {self.message("검색할 제목을 입력하세요.",cx);return;}
-        if !self.automated && self.menu == Menu::MetaSearch && let Some(session) = &d.session
+        // Clearing the cache can repeat a search under the open settings dialog.
+        let in_settings = self.menu == Menu::MetaFilters && d.session.is_some();
+        if !self.automated && (self.menu == Menu::MetaSearch || in_settings) && let Some(session) = &d.session
             && session.choice != source {
             self.search_with_source(media, session.choice, page, w, cx);
             return;
         }
-        if self.menu != Menu::MetaSearch { self.work.metadata.explorer.size = None; }
+        if self.menu != Menu::MetaSearch && !in_settings { self.work.metadata.explorer.size = None; }
         if auto {self.work.metadata.query.update(cx,|f,cx|f.set(&term,w,cx));}
         let state=&mut self.work.metadata;
         state.editing=None;
@@ -275,11 +281,13 @@ impl Desk {
         }
         let (id,cancelled)=state.lookup.begin();
         state.explorer.session=Some(Session::new(media,source,query,page));
-        if self.menu != Menu::MetaSearch {
-            self.open_metadata_results(w, cx);
-            self.focus.focus(w,cx);
-        } else if !state.dialog_query.focus_handle(cx).is_focused(w) {
-            self.focus.focus(w,cx);
+        if !in_settings {
+            if self.menu != Menu::MetaSearch {
+                self.open_metadata_results(w, cx);
+                self.focus.focus(w, cx);
+            } else if !state.dialog_query.focus_handle(cx).is_focused(w) {
+                self.focus.focus(w, cx);
+            }
         }
         let worker=cx.background_spawn(async move { fetch(&cancelled) });
         cx.spawn_in(w,async move |view,cx|{

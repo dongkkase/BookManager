@@ -64,7 +64,7 @@ enum List {
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PrefAction {
     Credential(Secret),Reveal(Secret),Erase(Secret),
-    Show(List),Play,Data,Native,Library,Folder(library::Action),ViewerPath(usize),Viewer(usize),ClearViewer(usize),Association(associations::Action),Service(services::Action),Speech(speech::Action),
+    Show(List),ComicSound,Play,Data,Native,Library,Folder(library::Action),ViewerPath(usize),Viewer(usize),ClearViewer(usize),Association(associations::Action),Service(services::Action),Speech(speech::Action),
     Errors,Usage,AuthorLookup,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
 
@@ -79,6 +79,8 @@ pub(crate) struct Panel {
     ready:bool,
     confirm_reset:Option<bool>,
     question:Option<Question>,
+    pub(crate) clearing_search_cache: bool,
+    maintenance_error: Option<String>,
     choosing_viewer:bool,
     viewer_fields:Option<[Entity<TextInput>;launch::viewer::TYPES.len()]>,
     opening_folder:Option<PrefAction>,
@@ -162,7 +164,7 @@ impl Panel {
         use PrefAction::*;
         match self.page {
             0=>{
-                let mut all=vec![Show(List::Language),Show(List::Font),Show(List::Scale),Show(List::Motion),Play];
+                let mut all=vec![Show(List::Language),Show(List::Font),Show(List::Scale),Show(List::Motion),ComicSound,Play];
                 if self.draft.archive.play_sound {all.push(Show(List::Sound));}
                 all.push(Data);
                 all
@@ -183,6 +185,7 @@ impl Panel {
             }
             2=>vec![Library],
             3=>self.viewer_actions().chain(self.associations.actions().map(Association)).collect(),
+            4 if self.section == 5 && self.clearing_search_cache => Vec::new(),
             4=>self.search.as_ref().map(|s|s.actions(self.section)).unwrap_or_default(),
             5=>self.speech.actions(),
             6 if self.author_lookup_available=>vec![Errors,Usage,AuthorLookup],
@@ -320,6 +323,7 @@ impl Desk {
         if !self.prefs.opened{telemetry::menu("settings");}
         let revision=self.prefs.revision.wrapping_add(1);
         let next=Panel{opened:true,revision,previous_focus:w.focused(cx),focus:Focus::Dialog,
+            clearing_search_cache: self.prefs.clearing_search_cache,
             keyboard_nav:w.last_input_was_keyboard(),saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
             author_lookup_available:self.can_automate_authors(),data:profile::root(),..Default::default()};
         #[cfg(feature="visual-checks")]
@@ -576,11 +580,12 @@ impl Desk {
                 if p.opened {p.fonts_for_panel(cx);}
                 let mut status=vec![];
                 if p.dirty() {status.push(interface::tr("저장 중 편집한 항목은 아직 적용 전입니다."));}
-                if reset {status.push(interface::tr("파일 작업 목록을 초기화했습니다."));}
                 if restart {status.push(interface::tr("적용했습니다. 하드웨어 가속 변경은 다시 시작한 뒤 반영됩니다."));}
-                if status.is_empty(){status.push(interface::tr("설정을 적용했습니다."));}
-                p.status=Some(status.join(" "));
-                if reset {self.reset_task_queues(w,cx);}
+                p.status = (!status.is_empty()).then(|| status.join(" "));
+                if reset {
+                    self.reset_task_queues(w,cx);
+                    self.message("설정 변경으로 작업 목록을 초기화했습니다.", cx);
+                }
                 self.apply_archive_preferences(&saved.archive);
                 self.apply_saved_motion(&saved,cx);
                 if let Some(snap)=&mut self.lib.snapshot {
@@ -643,6 +648,7 @@ impl Desk {
         match action {
             Show(List::Sound) if !v.archive.play_sound => return,
             Show(list) => { p.toggle_choices(list, w); return; }
+            ComicSound => v.comic_button_sound = !v.comic_button_sound,
             Play=>{v.archive.play_sound= !v.archive.play_sound;p.preview=None;}
             Credential(slot)|Reveal(slot)|Erase(slot)=>{self.credential_action(action,slot,w,cx);return;}
             Speech(command)=>{self.speech_action(command,w,cx);return;}

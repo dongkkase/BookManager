@@ -43,9 +43,14 @@ impl Desk {
             let target = Metadata(id, 0);
             let over = if enabled { self.bar_hover.amount(target) } else { 0. };
             let tone = if id == "meta-art-remove" { Tone::Danger } else { Tone::Neutral };
-            let node = layout::action_at(layout, c, tone, glyph, title, "", over);
-            let node = if enabled { self.bar_button(click(node, id, cx, apply), target, cx) }
-                else { node.opacity(0.48).id(id) };
+            let node = layout::action_at(layout, c, tone, (glyph, title, ""), over, w);
+            let node = if enabled {
+                self.bar_button(click(node, id, cx, apply), target, cx)
+            } else {
+                // Undo and remove disable themselves. Tab still starts at their position.
+                let anchor = matches!(id, "meta-art-cancel" | "meta-art-embedded") || id == "meta-art-remove" && removed;
+                node.opacity(0.48).id(id).when(anchor, |n| n.track_focus(&self.work.metadata.cover_anchor))
+            };
             if hint.is_empty() { node } else { explain(node, hint, c) }
         };
         match media {

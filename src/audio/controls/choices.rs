@@ -10,6 +10,7 @@ impl Panel {
     }
 
     pub(in crate::audio) fn toggle_choice(&mut self, field: Choice, w: &mut Window, cx: &mut Context<Self>) {
+        self.select_search = Default::default();
         self.controls.focus(field.name(), w, cx);
         if self.active_choice().is_some_and(|(open, _)| open == field) {
             self.close_choice(cx);
@@ -50,10 +51,16 @@ impl Panel {
             }
             return true;
         }
-        let Some(field) = [Choice::Speed, Choice::Back, Choice::Forward].into_iter()
-            .find(|choice| Some(choice.name()) == active) else { return false; };
+        let Some(field) = active.and_then(Choice::from_control) else { return false; };
         if matches!(key, "up" | "down" | "f4") {
             if !e.is_held { self.toggle_choice(field, w, cx); }
+            return true;
+        }
+        if let Some(prefix) = self.select_search.typed(e, w, cx) {
+            let current = field.index(self.now.status.prefs);
+            if let Some(i) = prefix.find(field.len(), Some(current), |i| field.label(i)) {
+                self.act(Action::Apply(field, i), w, cx);
+            }
             return true;
         }
         false

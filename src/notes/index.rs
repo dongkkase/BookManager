@@ -35,6 +35,8 @@ pub(super) struct Catalog {
     pub styles: [usize;3],
     pub colors: [usize;12],
     pub before_month: usize,
+    by_book: bool,
+    book_matches: std::cell::OnceCell<Vec<(usize, usize)>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,13 +75,14 @@ pub(super) fn norm(text: &str) -> String {
 
 impl Catalog {
     fn project(lib: &Library, filter: &Filter) -> Self {
-        let mut result = Catalog::default();
+        let mut result = Catalog { by_book: filter.by_book, ..Default::default() };
         let today = Local::now().date_naive().with_day(1).unwrap();
         result.months = (0..12).rev().map(|i| {
             let d = today.checked_sub_months(Months::new(i)).unwrap_or(today);
             (d.format("%Y-%m").to_string(),0)
         }).collect();
         let mut books = HashMap::new();
+        let mut matches = Vec::new();
         let normalized = norm(&filter.query);
         let tokens = normalized.split_whitespace().collect::<Vec<_>>();
         for (index,(book,note)) in lib.notes.iter().enumerate() {
@@ -95,27 +98,39 @@ impl Catalog {
                 if !tokens.iter().all(|q|text.contains(q)) { continue; }
             }
             result.before_month+=1;
-            let date = super::day(note.time());
+            let time = note.time();
+            let date = super::day(time);
             let month = date.get(..7).unwrap_or_default();
             if let Some((_,count)) = result.months.iter_mut().find(|p|p.0==month) { *count+=1; }
             if filter.month.as_deref().is_some_and(|v|v!=month) { continue; }
-            result.indices.push(index);
+            let order = time.map(|stamp| if filter.oldest { stamp } else { -stamp });
+            matches.push(((time.is_none(), order), index));
         }
         result.books = books.into_iter().collect();
-        let names = crate::interface::collation::current();
+        // The book picker uses localeCompare, while grouped headings use a numeric collator.
+        let lexical = &crate::interface::collation::folder_rail().lexical;
         result.books.sort_by(|a,b| b.1.cmp(&a.1)
-            .then_with(|| names.numeric.compare(&lib.books[a.0].title, &lib.books[b.0].title)).then(a.0.cmp(&b.0)));
-        result.indices.sort_by_cached_key(|&ix| {
-            let (id, note) = &lib.notes[ix];
-            let time = note.time();
-            let book = &lib.books[*id];
-            (time.is_none(), time.map(|v| if filter.oldest { v } else { -v }),
-                &lib.folders[book.folder].path, &book.file)
-        });
+            .then_with(|| lexical.compare(&lib.books[a.0].title, &lib.books[b.0].title)).then(a.0.cmp(&b.0)));
+        matches.sort_by(|&(time_a, a), &(time_b, b)| time_a.cmp(&time_b).then_with(|| {
+            let (i, left) = &lib.notes[a];
+            let (j, right) = &lib.notes[b];
+            match (&left.stored, &right.stored) {
+                (Some(x), Some(y)) => lexical.compare(&x.book, &y.book).then_with(||
+                    lexical.compare(x.source_id.as_deref().unwrap_or_default(), y.source_id.as_deref().unwrap_or_default())),
+                (None, None) => i.cmp(j),
+                _ => left.stored.is_none().cmp(&right.stored.is_none()),
+            }
+        }));
+        result.indices = matches.into_iter().map(|(_, ix)| ix).collect();
         if filter.by_book {
+            let names = crate::interface::collation::current();
+            let mut first = HashMap::new();
+            for (pos, &ix) in result.indices.iter().enumerate() {
+                first.entry(lib.notes[ix].0).or_insert(pos);
+            }
             result.indices.sort_by(|&a,&b| {
                 let (i,j) = (lib.notes[a].0,lib.notes[b].0);
-                names.base.compare(&lib.books[i].title, &lib.books[j].title).then(i.cmp(&j))
+                names.base.compare(&lib.books[i].title, &lib.books[j].title).then_with(|| first[&i].cmp(&first[&j]))
             });
         }
         let mut previous = None;
@@ -158,6 +173,7 @@ impl Notebook {
             if *value != previous {
                 previous = value.clone();
                 s.notebook.more_books = INITIAL_BOOKS;
+                s.notebook.catalog.book_matches.take();
             }
             cx.notify();
         }).detach();
@@ -214,7 +230,11 @@ impl Notebook {
     pub(super) fn change(&mut self) {
         self.scroll.set_offset(gpui::Point::default());
         self.limit = PAGE;
-        self.invalidate();
+        if !matches!(self.feedback(), Some(Feedback::Copied(_))) {
+            self.feedback = None;
+        }
+        self.failed = None;
+        self.dirty = true;
     }
 
     pub(super) fn refresh(&mut self, lib: &Library) {
@@ -231,22 +251,40 @@ impl Notebook {
             self.filter.month = None;
         }
         if self.filter!=old { result = Catalog::project(lib,&self.filter); }
+        if self.catalog.by_book != result.by_book {
+            self.expanded.clear();
+        }
+        // Keep state only for cards still mounted after filtering or reordering.
+        if !self.expanded.is_empty() || !self.quotes.get_mut().is_empty() {
+            let visible = result.indices.iter().copied().take(self.limit).collect::<HashSet<_>>();
+            self.expanded.retain(|ix| visible.contains(ix));
+            self.quotes.get_mut().retain(|ix, _| visible.contains(ix));
+        }
         self.catalog = result;
     }
 
-    pub(super) fn matching_books(&self, lib: &Library, query: &str) -> Vec<(usize,usize)> {
-        let query = norm(query.trim());
-        let mut books = self.catalog.books.iter().copied().filter(|&(id,_)| {
-            let b = &lib.books[id];
-            let hay = norm(&format!("{} {}",b.title,b.author));
-            query.split_whitespace().all(|s|hay.contains(s))
-        }).collect::<Vec<_>>();
-        if query.is_empty() && let Some(book) = self.filter.book
-            && let Some(i) = books.iter().position(|&(id,_)| id==book) && i>=INITIAL_BOOKS {
-            let entry = books.remove(i);
-            books.insert(0,entry);
+    pub(super) fn matching_books(&self, lib: &Library, query: &str) -> &[(usize,usize)] {
+        let books = &self.catalog.books;
+        if query.trim().is_empty() {
+            let Some(selected) = self.filter.book else { return books };
+            if books.iter().take(INITIAL_BOOKS).any(|&(id, _)| id == selected) { return books; }
+            return self.catalog.book_matches.get_or_init(|| {
+                let mut ordered = books.clone();
+                if let Some(i) = ordered.iter().position(|&(id, _)| id == selected) {
+                    ordered[..=i].rotate_right(1);
+                }
+                ordered
+            });
         }
-        books
+        self.catalog.book_matches.get_or_init(|| {
+            let query = norm(query);
+            let words = query.split_whitespace().collect::<Vec<_>>();
+            books.iter().copied().filter(|&(id,_)| {
+                let b = &lib.books[id];
+                let hay = norm(&format!("{} {}",b.title,b.author));
+                words.iter().all(|s| hay.contains(s))
+            }).collect()
+        })
     }
 
     pub(super) fn choose_quote(&mut self, lib: &Library, next: bool) -> Option<usize> {
@@ -277,6 +315,26 @@ impl Notebook {
 mod tests {
     use super::{Catalog,Filter};
     use crate::{Library,library::Note};
+
+    #[test]
+    fn equally_annotated_books_sort_lexically_in_the_picker_and_numerically_in_groups() {
+        let mut lib = Library::demo();
+        lib.books[0].title = "모험 2권".into();
+        lib.books[1].title = "모험 10권".into();
+        let note = |date: &str| serde_json::from_value::<Note>(serde_json::json!({
+            "text": "문장", "page": 1, "date": date,
+        })).unwrap();
+        lib.notes = vec![(0, note("2026.01.01")), (1, note("2026.02.01")),
+            (0, note("2026.02.14")), (1, note("2026.03.01"))];
+        let filter = Filter { by_book: true, ..Default::default() };
+        let grouped = Catalog::project(&lib, &filter);
+        assert_eq!(grouped.books, [(1, 2), (0, 2)]);
+        assert_eq!(grouped.indices, [2, 0, 3, 1]);
+        lib.books[1].title = lib.books[0].title.clone();
+        let tied = Catalog::project(&lib, &filter);
+        assert_eq!(tied.indices, [3, 1, 2, 0]);
+        assert_eq!(tied.groups, [0..2, 2..4]);
+    }
 
     #[test]
     fn date_book_marker_and_decoration_filters_use_the_entire_original_passage() {

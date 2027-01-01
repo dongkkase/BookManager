@@ -42,7 +42,7 @@ pub(super) struct Editor {
     saving:bool,
     failed:bool,
     legacy_cbr:bool,
-    result:Option<engine::ResultSet>,
+    result:Option<crate::work::results::Report>,
 }
 
 impl Queue {
@@ -493,7 +493,7 @@ impl Desk {
     }
 
     pub(super) fn probe_forward(&self)->Option<usize>{
-        self.work.rename.result.as_ref().map(|r|r.forward_count(self.pass_skipped()))
+        self.work.rename.result.as_ref().map(|r| r.next.as_ref().map_or(0, |(_, files)| files.len()))
     }
 
     pub(crate) fn exercise_renamer(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {

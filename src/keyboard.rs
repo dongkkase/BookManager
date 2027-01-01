@@ -74,7 +74,7 @@ impl Menu {
 
     pub(crate) fn dropdown(self) -> bool {
         matches!(self,Self::Language|Self::NoteFilter(_)|Self::ToolChoice(_)|Self::OrgFolders|Self::OrgRules|Self::ArchivePattern|Self::ArchiveSource|Self::Scope|Self::Target|Self::Filter|Self::Group|Self::Sort|Self::More|
-            Self::Collection(_)|Self::Context(_)|Self::SendTo(..)|Self::AddTo(..)|Self::FolderContext(..)|Self::Initials|Self::RecentOptions(_)|Self::Layouts|Self::LayoutChoice(_)|Self::LibraryDisplay|
+            Self::Collection(_)|Self::Context(_)|Self::SendTo(..)|Self::AddTo(..)|Self::FolderContext(..)|Self::Initials|Self::RecentOptions(_)|Self::Layouts|Self::LibraryDisplay|
             Self::Root(_)|Self::RootLists(_)|Self::RootTools(_)|Self::DetailActions(_))
     }
 }
@@ -139,6 +139,8 @@ pub(crate) struct Keys {
     close_flyout:Option<Instant>,
     closed_trigger: Option<Bounds<Pixels>>,
     select_prefix: Option<(Instant, String)>,
+    pub(crate) select_highlights: std::cell::RefCell<Vec<style::SelectionHighlight>>,
+    pub(crate) select_search: style::SelectSearch,
     display_offsets: Option<[Point<Pixels>; 8]>,
     resume_scroll:Option<ScrollHandle>,
     pub(crate) return_card: Option<(ElementId, Pixels)>,
@@ -494,7 +496,7 @@ impl Desk {
             && self.keys.hints.allows(focus) {
             return Some(placed_tooltip(bounds, interface::tr("목록에서 제거").into(), self.c, w));
         }
-        if self.menu.writer_select() {
+        if self.menu.tool_select() {
             let trigger = &self.keys.history.last()?.id;
             let button = self.keys.trigger(trigger)
                 .filter(|b| matches!(b.name(), "write-picker" | "chapter-indent"))?;
@@ -556,6 +558,7 @@ impl Desk {
             | "send-files" | "send-include" | "send-roots" | "send-large"
             | "tag-scope-help" | "tag-issues" | "tag-auto" | "tag-backup" | "tag-path" | "tag-existing" | "tag-example" | "tag-remove-value"
             | "meta-select-all" | "meta-tab" | "meta-action" | "meta-number" | "meta-copy" | "meta-empty" | "meta-choice" | "meta-all" | "meta-auto"
+            | "meta-art-select" | "meta-art-save"
             | "write-add" | "writer-import-assets" | "book-import-image" | "book-import-font" | "book-preset"
             | "proof-theme" | "proof-rotate" | "proof-turn");
         let dashboard = self.work.folder() && self.browser.route == Route::Dashboard
@@ -591,7 +594,7 @@ impl Desk {
                 self.keys.context_position = Some(button.focus.clone());
             }
             if self.menu==Menu::None {
-                if (!mouse || menu.toolbar_dropdown() || menu == Menu::LibraryDisplay || button.name()=="close") && self.work.tab==tab && route==self.browser.route && (self.focus.is_focused(w) || button.focus.is_focused(w)) {
+                if (!mouse || menu.toolbar_dropdown() || menu.tool_select() || menu == Menu::LibraryDisplay || button.name()=="close") && self.work.tab==tab && route==self.browser.route && (self.focus.is_focused(w) || button.focus.is_focused(w)) {
                     self.restore_control(matches!(button.name(),"close"|"cancel-details"|"cancel-layout"),w,cx);
                 }
                 if self.menu==Menu::None {self.keys.history.clear();}
@@ -603,8 +606,10 @@ impl Desk {
                 } else { menu };
                 if menu==Menu::None {self.keys.history.clear();}
                 if self.menu.dropdown() {
-                    self.keys.edge = if self.menu.writer_select() {
+                    self.keys.edge = if self.menu.tool_select() {
                         self.keys.select_prefix = None;
+                        self.keys.select_highlights.get_mut().clear();
+                        self.keys.select_search = Default::default();
                         Edge::Selected
                     } else { edge.unwrap_or_default() };
                     if let Some(bounds)=button.bounds.get() {
@@ -808,8 +813,8 @@ impl Desk {
         } else if menu != Menu::NewCollection || !matches!(self.keys.shown, Some(Menu::Collection(_))) {
             self.keys.context_position = None;
         }
-        let nested_layout = matches!(menu, Menu::LayoutChoice(_) | Menu::SaveLayout | Menu::RemoveLayout) && self.keys.opened_by_layout_editor()
-            || menu == Menu::Columns && matches!(self.keys.shown, Some(Menu::LayoutChoice(_) | Menu::SaveLayout | Menu::RemoveLayout));
+        let nested_layout = matches!(menu, Menu::SaveLayout | Menu::RemoveLayout) && self.keys.opened_by_layout_editor()
+            || menu == Menu::Columns && matches!(self.keys.shown, Some(Menu::SaveLayout | Menu::RemoveLayout));
         if self.keys.pointer_context && self.keys.shown.is_some_and(|last|
             last.context_parent() && menu.flyout() || last.flyout() && menu.context_parent()) {
             // The parent is redrawn in the other layer while a flyout is open.
@@ -856,6 +861,8 @@ impl Desk {
                         }
                     } else if matches!(menu, Menu::Scan(..)) {
                         s.focus_popup_option(("choose-index", 1usize), w, cx);
+                    } else if menu == Menu::ToolReceive {
+                        s.focus_popup_option("tool-append", w, cx);
                     } else if menu == Menu::WorkReport {
                         s.focus_popup_option("work-report-ok", w, cx);
                     } else if menu == Menu::ArchiveConfirm {
@@ -925,7 +932,8 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if matches!(self.menu, Menu::MoveFiles | Menu::Rename) && self.file_select_key(e, w, cx) {
+        if matches!(self.menu, Menu::MoveFiles | Menu::Rename) && self.file_select_key(e, w, cx)
+            || self.menu == Menu::Columns && self.layout_select_key(e, w, cx) {
             w.prevent_default();
             cx.stop_propagation();
             cx.notify();
@@ -953,9 +961,10 @@ impl Desk {
                 return true;
             }
         }
-        if matches!(self.menu, Menu::AuthorEdit(_)) && plain {
+        if matches!(self.menu, Menu::AuthorEdit(_)) && !mods.control && !mods.platform {
             let active = self.keys.options().active(w).map(Button::name);
             if self.author_navigation(e, active == Some("author-tab"), active == Some("author-source"), w, cx) {
+                w.prevent_default();
                 cx.stop_propagation();
                 cx.notify();
                 return true;
@@ -1245,7 +1254,7 @@ impl Desk {
                 w.prevent_default();
                 return true;
             }
-            let select = self.menu.writer_select();
+            let select = self.menu.tool_select();
             if select && ((!mods.control && !mods.platform && mods.alt && key == "up") || key == "f4") {
                 if !e.is_held {
                     self.menu = Menu::None;
@@ -1266,7 +1275,7 @@ impl Desk {
                 prefix.push_str(&key.to_lowercase());
                 if let Some(i) = (0..self.tool_option_count(kind))
                     .find(|&i| self.tool_option(kind, i).to_lowercase().starts_with(&prefix)) {
-                    self.focus_popup_option(("writer-option", i), w, cx);
+                    self.focus_popup_option(("tool-select", i), w, cx);
                 }
                 self.keys.select_prefix = Some((Instant::now(), prefix));
                 return true;

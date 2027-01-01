@@ -83,18 +83,19 @@ impl Desk {
                 Media::Text => interface::tr("텍스트 · TXT").to_owned(),
                 Media::Pdf => interface::tr("전자책 · PDF").to_owned(),
             };
-            let tooltip = if media == Media::Comic && !file.members.is_empty() {
-                format!("{}\n{}", file.path.display(), detail)
-            } else { file.path.to_string_lossy().into_owned() };
+            let method = t.policy().method(&file.path);
+            let name = line(filename(&file.path), 12., 550., c.ink).id("art-current-file");
             let details = row().w_full().gap(px(5.)).child(line(detail, 12., 480., c.muted).flex_1())
-                .child(label(storage(t.policy().method(&file.path)), 11., 470., c.muted));
-            let info = col().min_w_0().flex_1().gap(px(7.)).child(line(filename(&file.path), 12., 550., c.ink))
-                .child(details).id("art-current-file");
+                .child(label(storage(method), 11., 470., c.muted)).id("art-current-storage");
+            let info = col().min_w_0().flex_1().gap(px(7.))
+                .child(style::title_hint(name, file.path.to_string_lossy().into_owned(), c))
+                .child(style::title_hint(details, help::storage_hint(media, method), c));
             let export = center().size(px(27.)).flex_none().rounded(px(5.)).child(icon("Download", 15., c.muted));
-            let actions = row().w_full().items_end().gap(px(7.)).child(explain(info, tooltip, c));
-            let actions = if preview.content.is_some() {
-                actions.child(explain(button(export, "art-export", c, cx, |s, w, cx| s.export_tool_image(false, w, cx)), "표지 이미지 저장", c))
-            } else { actions.child(export.opacity(0.45)) };
+            let export = if preview.content.is_some() {
+                button(export, "art-export", c, cx, |s, w, cx| s.export_tool_image(false, w, cx))
+            } else { export.opacity(0.45).id("art-export-disabled") };
+            let actions = row().w_full().items_end().gap(px(7.)).child(info)
+                .child(style::title_hint(export, "표지 이미지 저장", c));
             controls.child(actions)
         };
         if new {

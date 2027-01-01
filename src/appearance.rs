@@ -30,6 +30,25 @@ enum Control {
     Radius,
 }
 
+// Each radio group keeps its own caption while the pointer crosses gaps between choices.
+#[derive(Default)]
+struct Captions {
+    accent: Option<usize>,
+    background: Option<usize>,
+    radius: Option<usize>,
+}
+
+impl Captions {
+    fn set(&mut self, control: Control, index: Option<usize>) {
+        match control {
+            Control::Accent => self.accent = index,
+            Control::Background => self.background = index,
+            Control::Radius => self.radius = index,
+            _ => {}
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Preview {
     theme: Theme,
@@ -46,7 +65,7 @@ pub(crate) struct State {
     error: bool,
     world: bool,
     focus: Control,
-    hover: Option<(Control, usize)>,
+    captions: Captions,
     keyboard: bool,
     pub scroll: ScrollHandle,
     reveal: std::rc::Rc<std::cell::Cell<bool>>,

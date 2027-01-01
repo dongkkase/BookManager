@@ -66,8 +66,8 @@ impl Desk {
         let settings = self.bar_button(click(settings, "meta-settings", cx, Self::metadata_preferences), target, cx);
         bar = bar.child(query.child(if self.menu == Menu::None { explain(settings, "메타데이터 검색 설정", c) } else { settings }));
         let target = Metadata("search", 0);
-        let search = action_at(layout, c, Tone::Primary, "", if state.lookup.pending { "검색 중" } else { "검색" },
-            "S", self.bar_hover.amount(target));
+        let title = if state.lookup.pending { "검색 중" } else { "검색" };
+        let search = action_at(layout, c, Tone::Primary, ("", title, "S"), self.bar_hover.amount(target), w);
         if state.lookup.pending || text.trim().is_empty() {
             bar.child(search.opacity(0.48))
         } else {
@@ -121,7 +121,7 @@ impl Desk {
         bar
     }
 
-    fn metadata_actions(&self, layout: Layout, enabled: bool, cx: &Context<Self>) -> Div {
+    fn metadata_actions(&self, layout: Layout, enabled: bool, w: &Window, cx: &Context<Self>) -> Div {
         use Tone::*;
         let c = self.c;
         let mut actions = row().id("meta-actions").w_full().gap(px(if layout.compact { 5. } else { 7. }));
@@ -130,15 +130,15 @@ impl Desk {
                 "편집한 메타데이터를 원래 값으로 되돌립니다."),
             ("CloudDownload", "최신권 정보", "D", Neutral, None,
                 "현재 제목에서 권·화 번호를 빼고 서재 인덱스를 검색해 최신권의 공통 정보를 일괄 편집 칸에 채웁니다."),
-            ("Copy", "원본 복사", "", Neutral, Some(Action::CopyToBatch),
+            ("CopyOutline", "원본 복사", "", Neutral, Some(Action::CopyToBatch),
                 "현재 책의 정보를 일괄 편집 칸에 복사합니다. 아직 저장하지 않은 수정 내용도 포함됩니다."),
             ("ArrowLeft", "현재 책 적용", "X", Tonal, Some(Action::ApplyCurrent),
                 "일괄 편집 내용을 현재 책에만 적용합니다. ‘빈 값도 덮어쓰기’를 켜면 빈칸도 반영합니다."),
-            ("Layers3", "시리즈 일괄 적용", "C", Primary, Some(Action::ApplySeries),
+            ("Layers", "시리즈 일괄 적용", "C", Primary, Some(Action::ApplySeries),
                 "일괄 편집 내용을 적용하고 각 파일에서 확인한 제목·번호·페이지 수를 채웁니다."),
         ].into_iter().enumerate() {
             let target = Metadata("action",j);
-            let node = action_at(layout, c, tone, name, title, shortcut, if enabled { self.bar_hover.amount(target) } else { 0. })
+            let node = action_at(layout, c, tone, (name, title, shortcut), if enabled { self.bar_hover.amount(target) } else { 0. }, w)
                 .when(j == 3, |n| n.ml_auto());
             if !enabled { actions = actions.child(node.opacity(0.48)); continue; }
             let node = click(node, ("meta-action", j), cx, move |s,w,cx| {
@@ -203,7 +203,7 @@ impl Desk {
         bar.when(!layout.short, |n| n.child(line("모두 저장은 체크한 파일만 저장합니다.", 11., 500., c.muted)))
     }
 
-    fn metadata_footer(&self, layout: Layout, file: Option<&Source>, cx: &Context<Self>) -> Div {
+    fn metadata_footer(&self, layout: Layout, file: Option<&Source>, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let q = &self.work.queues[2];
         let media = file.map_or(Media::Comic, Source::media);
@@ -226,7 +226,7 @@ impl Desk {
         for (i, (title, key, hint)) in commands.into_iter().enumerate() {
             let (tone, symbol) = if key.is_none() { (Tone::Tonal, "Sparkles") } else { (Tone::Neutral, "") };
             let target = Metadata("auto",i);
-            let node = action_at(layout, c, tone, symbol, title, "", self.bar_hover.amount(target));
+            let node = action_at(layout, c, tone, (symbol, title, ""), self.bar_hover.amount(target), w);
             if file.is_none() { auto = auto.child(node.opacity(0.48)); continue; }
             let node = click(node, ("meta-auto", i), cx, move |s,w,cx| {
                 if let Some(key) = key { s.metadata_action(Action::Infer(key), w, cx); }
@@ -242,22 +242,23 @@ impl Desk {
             let tone = if all { Tone::Primary } else { Tone::Neutral };
             let key = save_key(all);
             let target = Metadata("save",usize::from(all));
-            let node = action_at(layout, c, tone, "Save", title, key, if enabled { self.bar_hover.amount(target) } else { 0. });
+            let node = layout::save_button(layout, c, tone, title, key, self.comic_effect(target, enabled, cx), w);
             if !enabled {
                 let node = node.opacity(0.48).id(("meta-save-disabled", usize::from(all)));
                 save = save.child(if !all && let Some(reason) = unsupported { title_hint(node, reason, c) } else { node });
                 continue;
             }
-            let node = click(node, ("meta-save", usize::from(all)), cx, move |s,w,cx| s.metadata_save(all, w, cx));
+            let node = self.comic_click(node, ("meta-save", usize::from(all)), target, cx, move |s,w,cx| s.metadata_save(all, w, cx));
             let hint = if all { key.to_owned() } else { interface::translated!("현재 책 저장 · {}", key) };
-            save = save.child(title_hint(self.bar_button(node,target,cx), hint, c));
+            save = save.child(node.when(self.work.impact.is_none(), |node| title_hint(node, hint, c)));
         }
         let bar = row().w_full().justify_between().gap(px(10.)).child(auto).child(save);
-        let footer = card(c).w_full().px(px(layout.padding)).py(px(if layout.compact { 7. } else { 10. }));
+        let footer = card(c).w_full().px(px(layout.padding));
         if narrow {
-            footer.child(self.horizontal_strip(Strip::MetadataFooter, bar.id("meta-footer"), cx))
+            // Keep space for the raised panels inside the scroll mask.
+            footer.py(px(3.)).child(self.horizontal_strip(Strip::MetadataFooter, bar.py(px(4.)).id("meta-footer"), cx))
         } else {
-            footer.child(bar)
+            footer.py(px(if layout.compact { 7. } else { 10. })).child(bar)
         }
     }
 
@@ -273,7 +274,7 @@ impl Desk {
         let tree = self.metadata_tree(layout, w, cx);
         let panel = card(self.c).h_full().flex_1().min_w_0().overflow_hidden()
             .child(self.metadata_bar(layout, media, w, cx)).child(self.metadata_tabs(layout, media, cx))
-            .child(self.metadata_actions(layout, file.is_some(), cx)).child(self.metadata_head(layout, file, w, cx));
+            .child(self.metadata_actions(layout, file.is_some(), w, cx)).child(self.metadata_head(layout, file, w, cx));
         let fields = match file {
             Some(file) => self.metadata_fields(file, w, cx),
             None => self.metadata_no_file(layout, cx),
@@ -282,7 +283,7 @@ impl Desk {
         let view = col().min_h_0().w_full().flex_1().gap(px(layout.gap)).px(px(layout.outer))
             .pb(px(layout.bottom()))
             .child(row().w_full().min_h_0().flex_1().gap(px(layout.gap)).child(tree).child(panel))
-            .child(self.metadata_footer(layout, file, cx));
+            .child(self.metadata_footer(layout, file, w, cx));
         body.child(view).when_some(self.work.metadata.picks.after_options.as_ref(), |n, (_, position)| {
             n.child(div().absolute().size(px(0.)).track_focus(position))
         })

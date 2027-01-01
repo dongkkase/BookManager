@@ -136,7 +136,6 @@ enum Menu {
     Initials,
     RecentOptions(recent::Selector),
     Layouts,
-    LayoutChoice(columns::LayoutField),
     SaveLayout,
     ReplaceLayout,
     RemoveLayout,
@@ -973,7 +972,10 @@ impl Desk {
             let _ = view.update_in(cx, |s, w, cx| {
                 s.pending = false;
                 match result {
-                    Err(err) => s.message(err.to_string(), cx),
+                    Err(err) => {
+                        s.files.path_result = None;
+                        s.message(err.to_string(), cx);
+                    }
                     Ok(lib) => s.install_library(lib, import, false, w, cx),
                 }
                 cx.notify();
@@ -986,6 +988,7 @@ impl Desk {
         self.change_warning = false;
         let same = !startup && !imported && lib.local && self.lib.local
             && lib.snapshot.is_some() == self.lib.snapshot.is_some();
+        let outcome = self.files.path_result.take().filter(|_| same).unwrap_or_default();
         let mut renamed_cursor = None;
         let trail = if same {
             self.remember_visit(cx);
@@ -1054,7 +1057,13 @@ impl Desk {
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
         self.restore_display(w, cx);
         let previous = trail.and_then(|v| v.apply(&mut self.browser, &self.lib));
-        let to = added.map(Route::Folder).or(previous).unwrap_or(saved);
+        let folder = |path| settings::Location::Folder(path).resolve(&self.lib);
+        let destination = outcome.destination.and_then(folder);
+        if let (Some(from), Some(to)) = (previous, destination) && from != to {
+            self.browser.push_history(from);
+        }
+        let to = added.map(Route::Folder).or(destination).or(previous)
+            .or_else(|| outcome.fallback.and_then(folder)).unwrap_or(saved);
         self.tree_scroll = UniformListScrollHandle::new();
         self.tree_cursor = None;
         self.visit(to, navigation::Arrival::History, w, cx);
@@ -1074,6 +1083,8 @@ impl Desk {
             self.notice(notice::Tone::Warning,crate::interface::translated!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", self.lib.offline.len()), cx);
         } else if self.lib.unavailable > 0 {
             self.message(crate::interface::translated!("접근할 수 없는 항목 {}개를 건너뛰었습니다.", self.lib.unavailable), cx);
+        } else if let Some(text) = outcome.notice {
+            self.message(text, cx);
         }
         self.after_file_deletion(w,cx);
     }
@@ -1532,8 +1543,7 @@ impl Desk {
                 cx.listener(|s,_,w,cx| s.navigate_mouse(true, w, cx)))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::end_drag))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_outside))
-            .on_drag_move::<ExternalPaths>(cx.listener(Self::external_moved))
-            .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx|s.external_drop(paths.paths(),w,cx)))
+            .map(|root| self.file_drop_events(root, cx))
             .when_some(wallpaper, |root, pic| root.child(img(pic).absolute().left_0().top_0().size_full().object_fit(ObjectFit::Fill)))
             .child(self.controls(keyboard::Area::Header,|s|s.header(w,cx)));
         let mut content = row().relative().w_full().flex_1().min_h_0().items_stretch();
@@ -1577,7 +1587,7 @@ impl Desk {
             if let Some(id) = self.portraits.image_parent() {
                 root = root.child(self.author_dialog(id, w, cx));
             }
-            root=root.child(self.image_dialog(cx));
+            root=root.child(self.image_dialog(w, cx));
         } else if matches!(self.menu,Menu::Cover | Menu::MetaCover) {
             if self.menu == Menu::MetaCover { root = root.child(self.metadata_results_window(w,cx)); }
             root=root.child(self.cover_view(w,cx));
@@ -1591,6 +1601,8 @@ impl Desk {
             root = root.child(layer);
         }
         if let Some(menu) = self.file_select_view(w, cx) { root = root.child(menu); }
+        if let Some(menu) = self.author_source_view(w, cx) { root = root.child(menu); }
+        if let Some(menu) = self.layout_select_view(w, cx) { root = root.child(menu); }
         if let Some(menu) = self.web_picture_menu(cx) { root = root.child(menu); }
         root = root.children(status);
         if let Some(hint)=self.control_hint(w) {root=root.child(hint);}

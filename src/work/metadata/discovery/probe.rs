@@ -1,14 +1,32 @@
 use super::*;
 
 impl Desk {
+    pub(in crate::work::metadata) fn discovery_opening(&self) -> bool {
+        let explorer = &self.work.metadata.explorer;
+        self.discovery_present() && (explorer.entrance.running() || explorer.backdrop.running())
+    }
+
     pub(in crate::work::metadata) fn discovery_status(&self, w: &Window)->serde_json::Value {
         let d=&self.work.metadata.explorer;
+        let bounds = |name: &str| self.keys.option_target(name)
+            .map(|(_, b)| [b.left(), b.top(), b.size.width, b.size.height].map(f32::from));
+        let controls = ["query-close-top", "api-source", "meta-preferences", "meta-query", "identify-local", "api-hit"];
+        let filter_buttons = ["close", "meta-filter-type", "meta-purge", "meta-filter-cancel", "meta-filter-apply"];
         serde_json::json!({
+            "filterButtons":filter_buttons.map(bounds),
+            "confirmCache":d.form.as_ref().is_some_and(|f|f.confirm),
+            "clearingCache":self.prefs.clearing_search_cache,
+            "filterError":!d.cache_error.is_empty() || d.form.as_ref().is_some_and(|f| !f.save_error.is_empty()),
+            "searchPage":d.session.as_ref().map(|v| v.page),
             "dialogFocused":self.keys.dialog_focused(w),
             "status":d.session.as_ref().map(|v| render::result_status(Some(v),
-                self.work.metadata.lookup.pending && !v.detail_pending && !v.assist.busy, &self.work.metadata.lookup.error)),
+                self.work.metadata.lookup.pending && !v.detail_pending && v.assist.running.is_none(), &self.work.metadata.lookup.error)),
             "noticeTop":d.session.as_ref().map(|v| -f32::from(v.notice_scroll.offset().y)),
             "focusedHit":self.result_option_index("api-hit",w),
+            "candidateFocus":self.result_option_index("cover-candidate", w),
+            "candidateCell":bounds("cover-candidate"),
+            "resultControls":controls.map(bounds),
+            "searchTerm":d.session.as_ref().map(|v| &v.term),
             "coverButton":self.keys.option_target("preview-api-image")
                 .map(|(_, r)| [r.size.width, r.size.height].map(f32::from)),
             "index":d.session.as_ref().map(|v|v.selected),

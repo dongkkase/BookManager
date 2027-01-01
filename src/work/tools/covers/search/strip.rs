@@ -57,8 +57,9 @@ impl Desk {
                 else if !state.results.warning.is_empty() { &state.results.warning }
                 else if state.page > 0 { interface::tr("검색 화면을 불러오지 못했습니다. 연결을 확인한 뒤 다시 검색하세요.") }
                 else { interface::tr("검색어를 입력해 이미지를 검색하세요. 결과 이미지를 왼쪽으로 끌거나 우클릭해 표지로 선택할 수 있습니다.") };
-            return center().w_full().min_h_0().flex_1().px(px(18.))
-                .child(label(text.to_owned(), 11., 450., c.muted).w_full().whitespace_normal().text_center());
+            return center().w_full().min_h_0().flex_1().overflow_hidden().p(px(12.))
+                .child(label(text.to_owned(), 11., 400., c.muted).w_full()
+                    .line_height(px(interface::size(11.) * 1.6)).whitespace_normal().text_center());
         }
         let range=state.range(width);
         let mut cards=row().ml(px(STEP*range.start as f32-state.offset)).h_full().gap(px(6.)).flex_none();
@@ -105,7 +106,7 @@ impl Desk {
         let slot = if catalog { 3 } else { 2 };
         let kind = ToolChoice::Cover(slot);
         let width: f32 = if catalog { 150. } else { 94. };
-        let mut query = row().relative().flex_1().min_w_0().h(height).pl(px(10.)).pr(px(4.)).gap(px(4.))
+        let mut query = row().relative().flex_1().min_w_0().h(height)
             .border_1().border_color(rgb(if t.query_ring { c.accent } else { c.line })).rounded(px(8.)).bg(rgb(c.card))
             .when(t.query_ring, |n| n.child(canvas(|_, _, _| (), move |bounds, _, w, _| {
                 w.paint_quad(gpui::outline(bounds.inset(px(-4.)), rgb(c.accent), BorderStyle::default())
@@ -113,11 +114,15 @@ impl Desk {
             }).absolute().inset_0()));
         let valid = !t.picker.read(cx).content.trim().is_empty();
         if enabled {
-            query = query.child(div().min_w_0().flex_1().text_size(px(interface::size(12.))).font_weight(FontWeight(450.)).child(t.picker.clone()));
+            let field = row().min_w_0().flex_1().h_full().pl(px(10.)).pr(px(32.))
+                .text_size(px(interface::size(12.))).font_weight(FontWeight(450.));
+            query = query.child(TextInput::padded(&t.picker, field));
             if !t.picker.read(cx).content.is_empty() || !t.search.query.is_empty() || t.search.busy {
                 let key = shell::BarButton::ToolAction("art-source-clear", 0);
                 let over = self.bar_hover.amount(key);
-                let clear = center().size(px(24.)).rounded_full().child(icon("X", 14., mix(c.muted, c.ink, over)));
+                let clear = center().absolute().right(px(4.)).top((height - px(26.)) * 0.5)
+                    .size(px(24.)).rounded_full()
+                    .child(icon("X", if catalog { 16. } else { 14. }, mix(c.muted, c.ink, over)));
                 let control = click(clear, "art-source-clear", cx, |s, w, cx| {
                     let editor = &mut s.work.tools.covers;
                     editor.picker.update(cx, |v, cx| v.set("", w, cx));
@@ -126,7 +131,7 @@ impl Desk {
                 });
                 query = query.child(style::title_hint(self.bar_button(control, key, cx), "검색 초기화", c));
             }
-        } else { query = query.child(line(t.picker.read(cx).content.to_string(), 12., 500., c.muted)); }
+        } else { query = query.child(line(t.picker.read(cx).content.to_string(), 12., 450., c.muted).px(px(10.))); }
         let search = shell::BarButton::ToolAction("art-source-search", 0);
         let amount = self.bar_hover.amount(search);
         let trigger = center().flex_none().px(px(11.)).gap(px(6.)).h(height).rounded(px(8.))
@@ -137,11 +142,12 @@ impl Desk {
         let bar = row().w_full().flex_none().min_w_0().gap(px(6.))
             .child(self.tool_select(kind, self.cover_choice(slot), slot + 6, enabled, cx).w(px(if tight { width.min(interface::size(78.)) } else { width })))
             .child(query);
-        if !enabled || !valid || t.search.busy { bar.child(trigger.opacity(0.48)) }
+        if !enabled || !valid { bar.child(trigger.opacity(0.48)) }
         else {
             let node = click(trigger, "art-source-search", cx, |s, w, cx| s.begin_art_search(1, w, cx))
                 .active(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.22))));
-            bar.child(self.bar_button(node, search, cx))
+            let node = self.bar_button(node, search, cx);
+            bar.child(if catalog { style::title_hint(node, "검색", c) } else { node })
         }
     }
 
@@ -149,18 +155,15 @@ impl Desk {
         let c = self.c;
         let t = &self.work.tools.covers;
         let state = &t.search;
-        let mut pager = row().gap(px(5.)).flex_none();
-        for next in [false, true] {
-            if next && state.page > 0 && !state.results.failed {
-                pager = pager.child(label(interface::translated!("{} 페이지", number(state.page)), 11., 540., c.muted));
-            }
-            let item = center().size(px(28.)).rounded(px(6.)).child(icon(if next { "ChevronRight" } else { "ChevronLeft" }, 15., c.muted));
-            if t.report.is_none() && !state.busy && !state.results.failed && if next { state.results.next } else { state.page > 1 } {
-                let page = if next { state.page + 1 } else { state.page - 1 };
-                pager = pager.child(button(item, ("art-source-page", usize::from(next)), c, cx, move |s, w, cx| s.begin_art_search(page, w, cx)));
-            } else { pager = pager.child(item.opacity(0.46)); }
-        }
-        pager
+        let count = !state.results.failed && state.page > 0;
+        let enabled = count && t.report.is_none() && !state.busy;
+        let page = state.page;
+        row().gap(px(6.)).flex_none()
+            .child(self.art_page_button("art-source-page", false, enabled && page > 1, cx,
+                move |s, w, cx| s.turn_art_page(page.saturating_sub(1), w, cx)))
+            .when(count, |n| n.child(label(interface::translated!("{} 페이지", number(page)), 11., 400., c.muted)))
+            .child(self.art_page_button("art-source-page", true, enabled && state.results.next, cx,
+                move |s, w, cx| s.turn_art_page(page + 1, w, cx)))
     }
 
     fn art_local_input(&self, l: panel::Layout, cx: &Context<Self>) -> Div {
@@ -173,20 +176,26 @@ impl Desk {
             if cfg!(target_os = "macos") { "⌘ V" } else { "Ctrl+V" });
         let key = shell::BarButton::ToolAction("art-source-pick", 0);
         let amount = self.bar_hover.amount(key);
+        let ink = mix(c.ink, c.accent, amount);
         let picker = center().gap(px(6.)).border_1().border_color(rgb(mix(c.line, c.accent, amount)))
-            .bg(rgb(mix(c.card, c.tint, amount))).px(px(12.))
-            .h(px(interface::size(34.).max(34.))).flex_none().rounded(px(8.)).child(icon("FileImage", 15., c.ink))
-            .child(label("이미지 파일 선택", 12., 550., c.ink));
+            .bg(rgb(c.card)).px(px(12.)).h(px(interface::size(34.).max(34.))).flex_none().rounded(px(8.))
+            .child(icon("FileImage", 15., ink)).child(label("이미지 파일 선택", 12., 550., ink));
+        let compact = height < 208.;
+        let detail_size = if small { 11. } else { 12. };
+        let detail = |text| line(text, detail_size, 400., c.muted).flex_none()
+            .line_height(px(interface::size(detail_size) * 1.5));
+        let hint = "이미지 파일이나 브라우저의 이미지를 끌어 놓으세요. Ctrl+V 또는 Cmd+V로 복사한 이미지 또는 이미지 주소를 붙여넣을 수도 있습니다.";
         let mut local = col().items_center().justify_center().min_h_full().w_full().flex_none()
-            .gap(px(if height < 208. { 5. } else { 10. })).py(px(if height < 208. { 5. } else { 10. }))
+            .gap(px(if compact { 5. } else { 10. })).py(px(if compact { 5. } else { 10. }))
+            .px(px(if compact { 8. } else { 10. }))
             .when(!small, |n| n.child(icon("UploadCloud", 28., c.accent)))
-            .child(label("여기에 이미지를 놓으세요", 13., 630., c.ink))
-            .child(line(caption, if small { 11. } else { 12. }, 460., c.muted));
+            .child(label("여기에 이미지를 놓으세요", 14., 650., c.ink).flex_none())
+            .child(style::title_hint(detail(caption).id("art-paste-hint"), hint, c));
         local = if editor.report.is_none() {
             local.child(self.bar_button(click(picker, "art-source-pick", cx, Self::choose_tool_image), key, cx))
         } else { local.child(picker.opacity(0.45)) };
-        local = local.child(line("JPEG · PNG · WebP · GIF · BMP · 16 MiB", if small { 11. } else { 12. }, 450., c.muted));
-        local = col().relative().rounded(px(10.)).bg(rgb(c.panel)).border_1().border_dashed().border_color(rgb(c.line))
+        local = local.child(detail("JPEG · PNG · WebP · GIF · BMP · 16 MiB".to_owned()));
+        local = col().relative().rounded(px(10.)).bg(rgb(c.panel)).border_1().border_dashed().border_color(rgb(c.edge))
             .flex_none().when_else(split, |n| n.flex_1().h_full(), |n| n.w_full().h(px(176.)))
             .track_focus(&editor.drop_focus)
             .child(self.scroll_region(col().size_full().id("art-picker-scroll").overflow_y_scroll().child(local),
@@ -218,15 +227,15 @@ impl Desk {
         let l = panel::Layout::new(self);
         let tab = if t.archive { 2 } else { usize::from(t.search.catalog) };
         let mut tabs = row().w_full().flex_none().gap(px(if l.stacked { 2. } else { 16. }))
-            .h(px(l.tab_height())).px(px(if l.stacked { 6. } else { 15. }))
+            .h(px(l.tab_height() + 1.)).px(px(if l.stacked { 6. } else { 15. }))
             .border_b_1().border_color(rgb(c.line));
         for (i, (name, glyph)) in [("이미지 파일", "ImageOutline"), ("표지 검색", "Search"), ("책 내부 이미지", "FileArchive")].into_iter().enumerate() {
             let button = crate::shell::BarButton::CoverSource(i);
             let amount = self.bar_hover.amount(button);
             let color = if tab == i { c.accent } else { mix(c.muted, c.ink, amount) };
-            let base = if tab == i { c.tint } else { c.card };
-            let item = center().h_full().gap(px(6.)).px(px(4.)).min_w_0()
-                .rounded_t(px(3.)).bg(rgb(mix(base, c.hover, amount)))
+            let background = if tab == i { c.tint } else { mix(c.card, c.hover, amount) };
+            let item = center().h_full().gap(px(6.)).px(px(4.)).pt(px(2.)).flex_none()
+                .rounded_t(px(3.)).bg(rgb(background))
                 .border_b(px(3.)).border_color(if tab == i { rgb(c.accent) } else { rgba(0) })
                 .child(icon(glyph, 15., color)).child(line(name, if l.compact { 12. } else { 13. }, 560., color));
             tabs = if t.report.is_some() { tabs.child(item.opacity(0.48)) } else {
@@ -237,10 +246,11 @@ impl Desk {
                 tabs.child(self.bar_button(node, button, cx))
             };
         }
-        if let Some(scope) = &t.scope && l.main > interface::size(512.) {
+        if let Some(scope) = &t.scope {
             let (title, path) = match scope { Scope::Group(p) => ("폴더별", p), Scope::File(p) => ("파일별", p) };
-            let text = format!("{} · {}", interface::tr(title), filename(path));
-            let info = line(text, 12., 550., c.muted).max_w(px(l.main * 0.33)).id("art-select-scope");
+            let info = row().min_w_0().overflow_hidden().id("art-select-scope")
+                .child(label(format!("{} · ", interface::tr(title)), 12., 400., c.muted).flex_none())
+                .child(line(filename(path), 12., 620., c.ink));
             tabs = tabs.child(grow()).child(style::title_hint(info, path.to_string_lossy().into_owned(), c));
         }
         let body = match tab {
@@ -297,13 +307,25 @@ impl Desk {
             .child(div().flex_1().min_w_0().max_w(px(640.)).child(self.art_search_bar(cx)))
             .child(self.art_pagination(cx)));
         if state.results.failed { return panel; }
-        if state.busy || state.results.entries.is_empty() {
-            let message = if state.busy { interface::tr("표지를 찾는 중입니다.") }
-                else if state.page > 0 { interface::tr("표지가 있는 검색 결과가 없습니다.") }
-                else { interface::tr("메타데이터 관리와 같은 검색을 사용합니다. 결과에서 표지를 선택한 뒤 미리보기를 확인하고 저장하세요.") };
-            let blank = col().gap(px(10.)).flex_1().items_center().justify_center()
-                .child(icon("Search", 24., c.muted))
-                .child(label(message.to_owned(), 12., 480., c.muted).max_w(px(250.)).whitespace_normal().text_center());
+        if state.busy {
+            let loading = center().flex_1().min_h_0().overflow_hidden();
+            return panel.child(if cx.global::<settings::Motion>().reduced(cx) {
+                loading.child(label("표지를 찾는 중입니다.", 12., 400., c.ink))
+            } else {
+                loading.child(img(style::reader_loading_image()).id("art-search-loading")
+                    .size(px(150.)).max_w_full().max_h_full().object_fit(ObjectFit::Contain))
+            });
+        }
+        if state.results.entries.is_empty() {
+            let (glyph, message) = if state.page > 0 {
+                ("SearchX", "표지가 있는 검색 결과가 없습니다.")
+            } else {
+                ("Search", "메타데이터 관리와 같은 검색을 사용합니다. 결과에서 표지를 선택한 뒤 미리보기를 확인하고 저장하세요.")
+            };
+            let blank = col().gap(px(10.)).flex_1().items_center().justify_center().overflow_hidden()
+                .child(icon(glyph, 24., c.muted))
+                .child(label(message, 11., 400., c.muted).max_w(px(interface::size(269.) - 24.))
+                    .line_height(px(interface::size(11.) * 1.6)).whitespace_normal().text_center());
             return panel.child(blank);
         }
         let grid = Grid::new(l, &t.sources);
@@ -329,10 +351,7 @@ impl Desk {
                 thumbnail = thumbnail.child(icon("ImageOutline", 24., c.muted));
                 interface::tr("크기 확인 불가").to_owned()
             };
-            if selected {
-                thumbnail = thumbnail.child(center().absolute().right(px(5.)).top(px(5.)).size(px(21.)).rounded_full()
-                    .bg(rgb(c.accent)).child(icon("Check", 14., c.button)));
-            }
+            if selected { thumbnail = thumbnail.child(self.art_check()); }
             let caption = |text: String, size, weight, ink| {
                 line(text, size, weight, ink).w_full().px(px(2.)).line_height(px(interface::size(size) * 1.4))
             };

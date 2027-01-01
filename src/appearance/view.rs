@@ -40,12 +40,10 @@ impl Control {
 
 impl State {
     pub(super) fn preview_label(&self, control: Control) -> &'static str {
-        let hover = self.hover.filter(|(group, _)| *group == control).map(|(_, i)| i)
-            .or_else(|| (self.keyboard && self.focus == control).then(|| self.cursor(control).0));
         match control {
-            Control::Accent => TONES[hover.map(|i| PICKS[i]).unwrap_or(self.current.accent)].label,
+            Control::Accent => TONES[self.captions.accent.map(|i| PICKS[i]).unwrap_or(self.current.accent)].label,
             Control::Background => {
-                let at = hover.map(|i| i + if self.world { WORLD } else { 0 }).unwrap_or(self.current.background);
+                let at = self.captions.background.map(|i| i + if self.world { WORLD } else { 0 }).unwrap_or(self.current.background);
                 // The viewer's solid background uses a different translation of the same Korean caption.
                 match (at, interface::current()) {
                     (0, 1) => "Plain",
@@ -53,7 +51,7 @@ impl State {
                     _ => BACKGROUNDS[at].label,
                 }
             }
-            Control::Radius => RADII[hover.unwrap_or(self.current.radius)].1,
+            Control::Radius => RADII[self.captions.radius.unwrap_or(self.current.radius)].1,
             _ => "",
         }
     }
@@ -91,11 +89,18 @@ impl Desk {
                 if control != Control::Accent {
                     s.track_bar_hover(BarButton::Palette(id, index), *inside);
                 }
-                let item = Some((control, index));
-                if *inside { s.appearance.hover = item; }
-                else if s.appearance.hover == item { s.appearance.hover = None; }
+                if *inside { s.appearance.captions.set(control, Some(index)); }
                 cx.notify();
             }))
+    }
+
+    fn appearance_group(&self, node: Div, id: &'static str, control: Control, cx: &Context<Self>) -> Stateful<Div> {
+        node.id(id).on_hover(cx.listener(move |s, inside: &bool, _, cx| {
+            if !inside && s.menu == Menu::Palette {
+                s.appearance.captions.set(control, None);
+                cx.notify();
+            }
+        }))
     }
 
     fn appearance_caption(&self, control: Control, title: &'static str, height: f32) -> Div {
@@ -165,8 +170,10 @@ impl Desk {
                 .child(line(p.preview_label(Control::Background), 12., 480., c.muted)
                     .whitespace_normal().line_height(px(caption_height())).text_right());
         }
-        col().w_full().flex_none().gap(px(if self.height <= 960. { 5. } else { 7. }))
-            .child(self.appearance_caption(control, caption, height)).child(buttons)
+        let group = col().w_full().flex_none().gap(px(if self.height <= 960. { 5. } else { 7. }))
+            .child(self.appearance_caption(control, caption, height));
+        if radius { group.child(self.appearance_group(buttons, "appearance-radii", control, cx)) }
+        else { group.child(buttons) }
     }
 
     fn swatches(&self, width: f32, edge: &mut f32, scale: f32, cx: &Context<Self>) -> Div {
@@ -174,8 +181,7 @@ impl Desk {
         let p = &self.appearance;
         let cell = width / 16.;
         let caption = snapped_height(edge, caption_height(), scale);
-        let mut rows = col().flex_none().w(px(width)).ml(px(-2.)).gap(px(2.))
-            .child(self.appearance_caption(Control::Accent, "강조색", caption).px(px(2.)).mb(px(if self.height <= 960. { 3. } else { 5. })));
+        let mut rows = col().w_full().flex_none().gap(px(2.));
         for y in 0..4 {
             let height = snapped_height(edge, cell, scale);
             let mut strip = row().w_full().h(px(height)).flex_none();
@@ -185,18 +191,20 @@ impl Desk {
                 let chosen = p.current.accent == PICKS[index];
                 let focused = p.keyboard && p.focus == Control::Accent && chosen;
                 let ring = if focused { c.accent } else { c.muted };
-                let hovered = p.hover == Some((Control::Accent, index));
                 let swatch = center().flex_1().min_w_0().h_full().border_1().p(px(1.)).rounded_full()
-                    .border_color(if chosen || hovered { rgb(ring) } else { rgba(0) })
+                    .border_color(if chosen { rgb(ring) } else { rgba(0) })
                     .when(focused, |n| n.shadow(vec![outline_ring(c.accent, 2.)]))
                     .child(center().size_full().rounded_full().bg(rgb(tone.swatch))
                         .border_1().border_color(rgba(0x17242c14))
                         .when(chosen, |circle| circle.child(icon("Check", 13., swatch_ink(tone.swatch)))));
-                strip = strip.child(self.appearance_choice(swatch, "color", Control::Accent, index, cx));
+                strip = strip.child(self.appearance_choice(swatch, "color", Control::Accent, index, cx)
+                    .hover(move |n| n.border_color(rgb(ring))));
             }
             rows = rows.child(strip);
         }
-        rows
+        col().flex_none().w(px(width)).ml(px(-2.)).gap(px(if self.height <= 960. { 5. } else { 7. }))
+            .child(self.appearance_caption(Control::Accent, "강조색", caption).px(px(2.)))
+            .child(self.appearance_group(rows, "appearance-swatches", Control::Accent, cx))
     }
 
     fn pattern_height(&self, world: bool) -> f32 {
@@ -204,7 +212,7 @@ impl Desk {
         else if self.height <= 800. { 28. } else { header_hit().max(32.) }
     }
 
-    fn background_choices(&self, edge: &mut f32, w: &Window, cx: &Context<Self>) -> Div {
+    fn background_choices(&self, edge: &mut f32, w: &Window, cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let p = &self.appearance;
         let (count, columns) = if p.world { (5, 3) } else { (4, 5) };
@@ -241,10 +249,10 @@ impl Desk {
             }
             rows = rows.child(strip);
         }
-        rows
+        self.appearance_group(rows, "appearance-patterns", Control::Background, cx)
     }
 
-    fn appearance_slider(&self, slider: Slider, heights: &[f32; 5], cx: &Context<Self>) -> Div {
+    fn appearance_slider(&self, slider: Slider, heights: &[f32; 5], cx: &Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let p = &self.appearance;
         let value = slider.value(p.current, c.dark);
@@ -253,7 +261,11 @@ impl Desk {
         let focused = p.keyboard && p.focus == Control::Slide(slider);
         let cell = Rc::new(Cell::new(None));
         #[cfg(feature = "visual-checks")]
-        let cell = if slider == Slider::Glow { p.targets.glow.clone() } else { cell };
+        let cell = match slider {
+            Slider::Glow => p.targets.glow.clone(),
+            Slider::Opacity => p.targets.opacity.clone(),
+            _ => cell,
+        };
         let bounds = cell.clone();
         let range = center().relative().flex_1().h(px(24.)).rounded(c.round(10.))
             .shadow(choice_ring(c, false, focused))
@@ -274,6 +286,11 @@ impl Desk {
                 cx.stop_propagation();
             }));
         row().w_full().flex_none().h(px(heights[slider as usize])).gap(px(10.))
+            .id(("appearance-slider-label", slider as usize))
+            .on_click(cx.listener(move |s, _, _, cx| {
+                s.appearance.focus_slider(slider);
+                cx.notify();
+            }))
             .child(line(slider.label(), 12., 520., c.ink).w(relative(0.33)).flex_none())
             .child(range)
             .child(label(format!("{value}%"), 12., 520., c.muted).text_right().w(px(interface::size(12.) * 3.4)).flex_none())

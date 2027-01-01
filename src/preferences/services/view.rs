@@ -114,11 +114,12 @@ impl Desk {
             4=>form.child(self.service_filters(state,w,cx)),
             _=>{
                 let action=PrefAction::Service(Action::Clear);
-                let focused=p.keyboard_nav && p.focus==Focus::Body(0);
+                let focused=!p.clearing_search_cache && p.keyboard_nav && p.focus==Focus::Body(0);
+                let caption = if p.clearing_search_cache { "초기화 중..." } else { "검색 캐시 비우기" };
                 let node=outline(c).relative().w_full().h(px(interface::size(28.).max(36.))).rounded(px(6.)).gap(px(6.))
                     .border_color(rgb(c.edge))
                     .when(focused,|n|n.child(visible_ring(c.accent,11.,5.)))
-                    .child(icon("Trash2Outline",14.,c.danger)).child(label("검색 캐시 비우기",12.,500.,c.danger));
+                    .child(icon("Trash2Outline",14.,c.danger)).child(label(caption,12.,500.,c.danger));
                 form.child(self.form_group("검색 캐시")
                     .child(form::immediate(c))
                     .child(self.form_button(p.form.mark(node,0),action,cx).mt(px(2.)).mb(px(14.)).mr(px(16.))))

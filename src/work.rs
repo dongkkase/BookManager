@@ -28,6 +28,7 @@ mod guide;
 pub(crate) mod update;
 pub(crate) mod renamer;
 mod panel;
+mod comic_button;
 mod heading;
 mod commands;
 mod preview;
@@ -128,14 +129,20 @@ impl Queue {
     }
 
     fn receive(&mut self,mut data:Batch,replace:bool)->usize {
+        if replace && !data.items.is_empty() {
+            // Commit the new analysis as one fresh list. Matching paths must not
+            // carry over checks, draft fields, or an old list's scroll position.
+            let count = data.items.len();
+            *self = Self {
+                checked: data.items.iter().filter(|file| file.checked).count(),
+                files: data.items, active: Some(0), omitted: data.omitted,
+                revision: self.revision.wrapping_add(1), ..Self::default()
+            };
+            return count;
+        }
         self.omitted=data.omitted;
         self.duplicates=data.duplicates;
         if data.items.is_empty() {return 0;}
-        if replace {
-            self.files.clear();
-            self.active=None;
-            self.scroll=UniformListScrollHandle::new();
-        }
         self.revision+=1;
         let mut count=data.items.len();
         let mut first=None;
@@ -205,6 +212,9 @@ pub struct Work {
     imaging:Option<imaging::Editor>,
     image_menu: Option<images::menu::MenuState>,
     job:Option<jobs::Job>,
+    impact:Option<comic_button::Impact>,
+    #[cfg(feature = "visual-checks")]
+    completion_cues: std::cell::Cell<usize>,
     results:results::Results,
     from_catalog: FocusHandle,
     after_queue: FocusHandle,
@@ -242,6 +252,9 @@ impl Work {
         Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,image_menu:None,job:None,incoming:None,command,
             command_return: cx.focus_handle().tab_stop(false),
             command_query:SharedString::default(),cursor:0,commands:ScrollHandle::new(),transfer:Default::default(),drops:Default::default(),results:results::Results::new(cx),
+            impact: None,
+            #[cfg(feature = "visual-checks")]
+            completion_cues: Default::default(),
             from_catalog: cx.focus_handle().tab_stop(false),
             after_queue: cx.focus_handle().tab_stop(false),
             previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx),
@@ -406,6 +419,13 @@ impl Desk {
                         Err(_) => s.notice(notice::Tone::Error, "이전 책 제목을 읽지 못했습니다.", cx),
                     }
                 }
+                if replace && !batch.items.is_empty() {
+                    match tab {
+                        Tab::Organizer | Tab::Renamer => s.work_preview(slot, None, w, cx),
+                        Tab::Metadata => s.work.metadata.reset_file_views(w, cx),
+                        _ => {}
+                    }
+                }
                 if tab==Tab::Renamer {
                     for item in &mut batch.items {
                         item.pages.optimize=s.work.rename.opts.optimize;
@@ -414,8 +434,8 @@ impl Desk {
                     s.work.rename.clear();
                 }
                 if tab==Tab::Organizer && !batch.items.is_empty() {
+                    if replace { s.work.organizer.reset_file_views(); }
                     s.work.organizer.layout.invalid=true;
-                    if replace {s.work.organizer.layout.collapsed.clear();}
                 }
                 if tab==Tab::Metadata && !batch.items.is_empty() {s.work.metadata.changed();}
                 let queue=&mut s.work.queues[slot];

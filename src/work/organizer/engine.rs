@@ -8,10 +8,11 @@ use crate::{
 use anyhow::{Context as _, Result, ensure};
 use std::fs::File;
 
+#[derive(Default)]
 pub struct Completion {
     pub outputs:Vec<PathBuf>,
     pub unchanged:HashSet<PathBuf>,
-    pub skipped:usize,
+    pub failed: HashMap<PathBuf, String>,
     pub preserved:usize,
     pub map:Remap,
     pub warning:bool,
@@ -179,18 +180,14 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
     Ok(true)
 }
 
-fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,records:&mut Vec<history::Record>)->Result<Completion> {
-    ensure!(!inputs.is_empty(),"작업할 압축 파일을 체크하세요.");
-    let mut batch=Batch::default();
-    let mut result=Completion{outputs:vec![],unchanged:HashSet::new(),skipped:0,preserved:0,map:Remap::default(),warning:false,log_warning:false,
-        title_changes: None};
-    let mut paths=HashSet::new();
-    for item in inputs {
-        check(&item.file.path,&item.file.stamp)?;
-        for path in &item.paths {
-            ensure!(paths.insert(folded(path)) && (path==&item.file.path || !path.try_exists()? && !path.is_symlink()),
-                "저장할 경로가 바뀌었습니다. 출력 이름을 다시 확인하세요.");
-        }
+pub(super) fn prepare(inputs: &[Input], opts: &Options, p: &Progress, records: &mut Vec<history::Record>)
+    -> Result<(Batch, Completion)> {
+    ensure!(!inputs.is_empty(), "작업할 압축 파일을 체크하세요.");
+    let mut batch = Batch::default();
+    let mut result = Completion::default();
+    let mut paths = HashSet::new();
+    for path in inputs.iter().flat_map(|item| &item.paths) {
+        ensure!(paths.insert(folded(path)), "저장할 경로가 바뀌었습니다. 출력 이름을 다시 확인하세요.");
     }
     use rayon::prelude::*;
     let heavy=opts.webp || opts.format=="7z" || inputs.iter().any(|item|item.file.stamp.size>64<<20
@@ -202,40 +199,66 @@ fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,rec
         ensure!(!p.stopped(),"작업 중단");
         let start=records.len();
         for item in pair {
-            for dest in &item.paths {batch.create_parent(dest)?;}
             if opts.logging {
                 let actual=Options{strip:false,optimize:false,compression:"auto".into(),backup:opts.backup || item.file.org.extra,..opts.clone()};
                 records.push(history::Record::start("압축 파일 구조 정리",&item.file.path,item.paths.clone(),&actual,p,&Default::default()));
             }
         }
-        let staged=pool.install(||pair.par_iter().enumerate().map(|(i, item)|{
+        // Create shared destination directories serially. Each worker owns only
+        // its temporary volumes until the original can be reserved as well.
+        let ready = pair.iter().map(|item| {
+            let mut part = Batch::default();
+            let ready = item.paths.iter().try_for_each(|dest| part.create_parent(dest).map(drop));
+            (part, ready)
+        }).collect::<Vec<_>>();
+        let staged = pool.install(|| pair.par_iter().zip(ready).enumerate().map(|(i, (item, (mut part, ready)))| {
             let current = filename(&item.file.path);
             let index = n * width + i;
             p.archive_file(&current, index, inputs.len(), false);
-            let mut part=Batch::default();
-            let changed=build(item,opts,&mut part,p).map_err(|e|anyhow::anyhow!("{current} · {e:#}"))?;
+            let built = ready.and_then(|_| build(item, opts, &mut part, p));
             p.archive_file(&current, index, inputs.len(), true);
-            Ok((part,changed))
-        }).collect::<Result<Vec<_>>>())?;
-        for (i,(item,(part,changed))) in pair.iter().zip(staged).enumerate() {
-            if changed {
-                batch.join_stages(part)?;
-                let file=&item.file;
-                batch.replace(&file.path,&file.stamp,item.replacement(),opts.backup || file.org.extra)?;
-                if file.org.extra && !opts.backup {result.preserved+=1;}
-            } else {
-                result.skipped+=1;
-                result.unchanged.extend(item.paths.iter().cloned());
-                if let Some(record)=records.get_mut(start+i) {record.skipped=true;}
+            (part, built)
+        }).collect::<Vec<_>>());
+        for (i, (item, (mut part, staged))) in pair.iter().zip(staged).enumerate() {
+            ensure!(!p.stopped(), "작업 중단");
+            let file = &item.file;
+            let accepted = staged.and_then(|changed| {
+                if changed {
+                    part.replace(&file.path, &file.stamp, item.replacement(), opts.backup || file.org.extra)?;
+                    batch.join_stages(part)?;
+                }
+                Ok(changed)
+            });
+            match accepted {
+                Err(error) => {
+                    result.failed.insert(file.path.clone(), format!("{error:#}"));
+                    if let Some(record) = records.get_mut(start + i) { record.failed = true; }
+                    continue;
+                }
+                Ok(false) => {
+                    result.unchanged.insert(file.path.clone());
+                    if let Some(record) = records.get_mut(start + i) { record.skipped = true; }
+                }
+                Ok(true) if file.org.extra && !opts.backup => result.preserved += 1,
+                Ok(true) => {}
             }
             result.outputs.extend(item.paths.iter().cloned());
         }
     }
+    Ok((batch, result))
+}
+
+fn execute(inputs: &[Input], opts: &Options, link: &Shared, root: &Path, p: &Progress,
+    records: &mut Vec<history::Record>) -> Result<Completion> {
+    // Check before encoding large books. Publication repeats the check under the path lock.
+    Batch::journal(root)?;
+    let (batch, mut result) = prepare(inputs, opts, p, records)?;
     if !batch.outputs.is_empty() {
-        result.map=link.publish(root,batch,p,|_|Ok(()))?;
-        result.warning=refresh_outputs(link,result.outputs.clone(),p).is_err();
-    } else {ensure!(p.finish(),"작업 중단");}
-    result.outputs.retain(|path|path.symlink_metadata().is_ok_and(|m|m.is_file()));
+        p.archive_saving();
+        result.map = link.publish(root, batch, p, |_| Ok(()))?;
+        result.warning = refresh_outputs(link, result.outputs.clone(), p).is_err();
+    } else { ensure!(p.finish(), "작업 중단"); }
+    result.outputs.retain(|path| path.symlink_metadata().is_ok_and(|m| m.is_file()));
     Ok(result)
 }
 
@@ -250,7 +273,7 @@ pub fn run(inputs:Vec<Input>,opts:&Options,link:&Shared,root:&Path,p:&Progress)-
             result.title_changes = Titles::save(root, &inputs, &result.outputs, &result.unchanged).ok();
             Ok(result)
         }
-        Err(e) if failed=>anyhow::bail!("{e} · 작업 로그 저장 실패"),
+        Err(e) if failed => anyhow::bail!("{e:#} · 작업 로그 저장 실패"),
         Err(e)=>Err(e),
     }
 }

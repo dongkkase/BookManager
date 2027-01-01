@@ -79,8 +79,9 @@ impl Desk {
             .child(Lettering::workspace(11., 400., c.ink).ellipsis(self.book_option(pick, current), inspector_step()).flex_1())
             .child(icon("ToolAngleDown", 12., c.ink));
         let title = label(title, 11., 400., c.muted).line_height(px(inspector_step()));
+        let field = click(select, id, cx, move |d, w, cx| d.pop(menu, w, cx));
         col().w_full().flex_none().gap(px(7.)).child(self.tool_control_label(title, id, cx))
-            .child(click(select, id, cx, move |d, w, cx| d.pop(menu, w, cx)))
+            .child(self.tool_select_input(field, menu, cx))
     }
 
     pub(in crate::work::tools::writer) fn book_ink(&self, i: Option<usize>, cx: &Context<Self>) -> Div {

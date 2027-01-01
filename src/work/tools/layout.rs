@@ -12,14 +12,21 @@ pub(crate) enum ToolChoice {
 }
 
 impl Menu {
-    pub(crate) fn writer_select(self) -> bool {
-        matches!(self, Menu::ToolChoice(ToolChoice::Writer(pick)) if pick.select())
+    pub(crate) fn tool_select(self) -> bool {
+        matches!(self, Menu::ToolChoice(kind) if kind.is_select())
     }
 }
 
 impl ToolChoice {
+    fn is_select(self) -> bool {
+        match self {
+            Self::Writer(pick) => pick.select(),
+            _ => true,
+        }
+    }
+
     pub(crate) fn row_height(self) -> f32 {
-        if Menu::ToolChoice(self).writer_select() { style::header_hit().max(35.) }
+        if self.is_select() { style::header_hit().max(35.) }
         else { interface::row_height(30.) }
     }
 
@@ -164,15 +171,48 @@ impl Desk {
     }
 
     pub(crate) fn tool_dropdown_width(&self, kind: ToolChoice, width: f32, w: &Window) -> f32 {
+        if let ToolChoice::Writer(choice) = kind && !choice.select() {
+            return choice.width(width);
+        }
+        (0..self.tool_option_count(kind)).map(|i| {
+            style::plain_width(w, &self.tool_option(kind, i), 13., 450.) + 56.
+        }).fold(width.max(146.), f32::max)
+    }
+
+    fn tool_selected(&self, kind: ToolChoice, cx: &App) -> Option<usize> {
         match kind {
-            ToolChoice::Writer(choice) if choice.select() => {
-                let minimum = width.max(146.);
-                (0..self.tool_option_count(kind)).map(|i| {
-                    style::plain_width(w, &self.tool_option(kind, i), 13., 450.) + 56.
-                }).fold(minimum, f32::max)
+            ToolChoice::Writer(pick) => self.writer_selected(pick, cx),
+            ToolChoice::Text(slot) => self.txt_selected_option(slot),
+            ToolChoice::NameScope => Some(self.name_scope()),
+            ToolChoice::Epub(slot) => Some(self.work.tools.epub.choice(slot)),
+            ToolChoice::TagField => Some(self.work.tools.tags.filter),
+            ToolChoice::Cover(slot) => Some(self.cover_choice(slot)),
+        }
+    }
+
+    pub(super) fn tool_select_input(&self, field: Stateful<Div>, menu: Menu, cx: &Context<Self>) -> Stateful<Div> {
+        let Menu::ToolChoice(kind) = menu else { return field; };
+        field.on_key_down(cx.listener(move |s, e: &KeyDownEvent, w, cx| {
+            if s.menu != Menu::None || s.work_busy() || s.exit.active() { return; }
+            let Some(prefix) = s.keys.select_search.typed(e, w, cx) else { return; };
+            if let Some(i) = prefix.find(s.tool_option_count(kind), s.tool_selected(kind, cx), |i| s.tool_option(kind, i)) {
+                s.choose_tool_option(kind, i, w, cx);
+                cx.notify();
             }
-            ToolChoice::Writer(choice) => choice.width(width),
-            _ => width,
+            w.prevent_default();
+            cx.stop_propagation();
+        }))
+    }
+
+    fn choose_tool_option(&mut self, kind: ToolChoice, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.tool_selected(kind, cx) == Some(i) { return; }
+        match kind {
+            ToolChoice::Writer(pick) => self.writer_apply(pick, i, w, cx),
+            ToolChoice::Text(slot) => self.select_txt_option(slot, i, w, cx),
+            ToolChoice::NameScope => self.set_name_scope(i),
+            ToolChoice::Epub(slot) => self.work.tools.epub.set_choice(slot, i, cx),
+            ToolChoice::TagField => self.work.tools.tags.filter = i,
+            ToolChoice::Cover(slot) => self.choose_cover_option(slot, i, w, cx),
         }
     }
 
@@ -181,49 +221,30 @@ impl Desk {
         if let ToolChoice::Writer(pick) = kind && let Some(items) = self.writer_custom_menu(pick, w, cx) {
             return items;
         }
-        let current = match kind {
-            ToolChoice::Writer(pick) => self.writer_selected(pick, cx),
-            ToolChoice::Text(slot) => self.txt_selected_option(slot),
-            ToolChoice::NameScope => Some(self.name_scope()),
-            ToolChoice::Epub(slot) => Some(self.work.tools.epub.choice(slot)),
-            ToolChoice::TagField => Some(self.work.tools.tags.filter),
-            ToolChoice::Cover(slot) => Some(self.cover_choice(slot)),
-        };
-        let select = Menu::ToolChoice(kind).writer_select();
+        let current = self.tool_selected(kind, cx);
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        let count = self.tool_option_count(kind);
+        let mut highlights = self.keys.select_highlights.borrow_mut();
+        highlights.resize_with(count, style::SelectionHighlight::default);
         let mut items = col().w_full();
-        for i in 0..self.tool_option_count(kind) {
+        for (i, cursor) in highlights.iter_mut().enumerate() {
             let selected = current == Some(i);
-            let id = (if select { "writer-option" } else { "tool-select" }, i);
-            let entry = if select {
-                let current = keyboard::was_focused(id, w);
-                let ink = if current { c.accent } else { c.ink };
-                row().w_full().flex_none().h(px(kind.row_height())).px(px(10.)).gap(px(10.)).rounded(px(6.))
-                    .when(current, |n| n.bg(rgb(c.tint)))
-                    .child(center().w(px(14.)).flex_none().when(selected, |n| n.child(icon("Check", 14., c.accent))))
-                    .child(line(self.tool_option(kind, i), 13., 450., ink).flex_1())
-            } else {
-                row().w_full().flex_none().h(px(kind.row_height())).px(px(7.)).gap(px(6.)).rounded(px(5.))
-                    .when(selected, |n| n.bg(rgb(c.tint)))
-                    .child(line(self.tool_option(kind, i), 12., 500., if selected { c.accent } else { c.ink }).flex_1())
-                    .when(selected, |n| n.child(icon("Check", 14., c.accent)))
-            };
-            if kind == ToolChoice::Cover(3) && !self.art_provider_enabled(i) {
-                items = items.child(entry.opacity(0.48));
-                continue;
-            }
-            items = items.child(button(entry, id, c, cx, move |s, w, cx| {
+            let id = ("tool-select", i);
+            let hover = crate::shell::BarButton::Context(Menu::ToolChoice(kind), "tool-select", i);
+            if !keyboard::is_passive() { cursor.update(keyboard::was_focused(id, w), reduced, w); }
+            let (ink, background) = cursor.option_colors(c, self.bar_hover.amount(hover));
+            let entry = row().w_full().flex_none().h(px(kind.row_height())).px(px(10.)).gap(px(10.)).rounded(px(6.))
+                .text_color(rgb(ink)).bg(rgb(background))
+                .child(center().w(px(14.)).flex_none().when(selected, |n| n.child(icon("Check", 14., c.accent))))
+                .child(div().flex_1().min_w_0().truncate().font(interface::ui_font(450.))
+                    .text_size(px(interface::size(13.))).line_height(px(interface::size(13.) * 1.4))
+                    .child(self.tool_option(kind, i)));
+            let item = click(entry, id, cx, move |s, w, cx| {
                 s.menu = Menu::None;
                 s.restore_control(true, w, cx);
-                if select && selected { return; }
-                match kind {
-                    ToolChoice::Writer(pick) => s.writer_apply(pick, i, w, cx),
-                    ToolChoice::Text(slot) => s.select_txt_option(slot, i, w, cx),
-                    ToolChoice::NameScope => s.set_name_scope(i),
-                    ToolChoice::Epub(slot) => s.work.tools.epub.set_choice(slot, i, cx),
-                    ToolChoice::TagField => s.work.tools.tags.filter = i,
-                    ToolChoice::Cover(slot) => s.choose_cover_option(slot, i, w, cx),
-                }
-            }));
+                s.choose_tool_option(kind, i, w, cx);
+            });
+            items = items.child(self.bar_button(item, hover, cx));
             keyboard::checked(selected);
         }
         items
@@ -251,9 +272,10 @@ impl Desk {
                 else if source { interface::size(34.).max(34.) } else { style::header_hit() })).border_color(rgb(if active { c.accent } else { c.line }))
             .child(caption.flex_1()).child(icon("ChevronDown", 14., c.ink));
         if !enabled { return entry.opacity(0.5); }
-        div().min_w_0().flex_none().child(click(entry, ("tool-choice", id), cx,
-            move |s, w, cx| s.pop(Menu::ToolChoice(kind), w, cx))
-            .hover(move |n| n.border_color(rgb(c.accent))))
+        let menu = Menu::ToolChoice(kind);
+        let field = click(entry, ("tool-choice", id), cx, move |s, w, cx| s.pop(menu, w, cx))
+            .hover(move |n| n.border_color(rgb(c.accent)));
+        div().min_w_0().flex_none().child(self.tool_select_input(field, menu, cx))
     }
 
     pub(super) fn tool_compact(&self) -> bool {

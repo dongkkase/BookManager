@@ -94,8 +94,8 @@ impl BarHover {
             BarButton::ToolAction(..) => tab == work::Tab::Tools && menu == Menu::None,
             BarButton::ToolButton(..) => tab == work::Tab::Tools && matches!(menu, Menu::None | Menu::TxtFind | Menu::TxtSymbols(_)),
             BarButton::Queue(_) => matches!(tab, work::Tab::Organizer | work::Tab::Renamer | work::Tab::Metadata | work::Tab::Tools) && menu == Menu::None,
-            BarButton::Archive("root-row" | "volume-row", _) => tab == work::Tab::Organizer && menu == Menu::None,
-            BarButton::Archive("file-row" | "page-row", _) => tab == work::Tab::Renamer && menu == Menu::None,
+            BarButton::Archive("run", 0) | BarButton::Archive("root-row" | "volume-row", _) => tab == work::Tab::Organizer && menu == Menu::None,
+            BarButton::Archive("run", 1) | BarButton::Archive("file-row" | "page-row", _) => tab == work::Tab::Renamer && menu == Menu::None,
             BarButton::Archive(..) => matches!(tab, work::Tab::Organizer | work::Tab::Renamer) && menu == Menu::None,
             BarButton::Preference(..) => menu == Menu::Preferences,
             BarButton::Metadata(..) => tab == work::Tab::Metadata && menu == Menu::None,
@@ -114,6 +114,10 @@ impl BarHover {
         self.changes.retain_mut(|(button, effect, amount)| {
             if !visible(*button) { return false; }
             let hovered = self.command == Some(*button) || self.target == Some(*button) || self.row == Some(*button) || focus.contains(&Some(*button));
+            if matches!(button, BarButton::Archive("run", _) | BarButton::Metadata("save", _)) {
+                *amount = effect.frame(hovered, if hovered { 180. } else { 140. }, reduced, w);
+                return hovered || effect.running();
+            }
             // The annotation feed and its dropdowns change colour immediately.
             if matches!(button, BarButton::Browse("back-notes" | "sort-notes" | "notes-filter"
                 | "note-title" | "note-month" | "note-read" | "note-copy" | "note-trash"
@@ -159,6 +163,7 @@ impl BarHover {
 
 impl Desk {
     pub(crate) fn advance_bar_hover(&mut self, w: &mut Window, cx: &App) {
+        self.advance_comic_button(w, cx);
         let parent = self.parent_menu().map(|p| p.menu);
         if !(self.work.folder() && self.browser.route == Route::Dashboard)
             && matches!(self.bar_hover.target, Some(BarButton::Setup | BarButton::Dashboard(..))) {

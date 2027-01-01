@@ -16,6 +16,17 @@ export async function checkLanguage({run,config,source}) {
     const start=await run('open');
     assert.ok(start.fonts>5 && start.font===start.fonts-1);
     assert.equal(start.lang,'ko');
+    const { label, input, y } = start.form.languageField;
+    const hit = (gesture, x) => run(`choicehit-${gesture}-${Math.round(x)}-${Math.round(y)}`);
+    assert.equal((await hit('down', label)).list, false);
+    assert.equal((await hit('up', input)).list, false);
+    assert.equal((await hit('down', input)).list, true);
+    assert.equal((await hit('up', input)).list, true);
+    assert.equal((await hit('click', input)).list, false);
+    assert.equal((await hit('click', label)).list, true);
+    const dismissed = await run('escape');
+    assert.ok(dismissed.open && !dismissed.list && !dismissed.dirty);
+    assert.equal(dismissed.form.focus, 'Body(0)');
     assert.ok((await run('langs')).list);
     await run('down');
     const english=await run('enter');

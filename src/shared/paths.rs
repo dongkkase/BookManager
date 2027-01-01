@@ -277,6 +277,7 @@ impl Shared {
         if let Some(target)=&plan.target {
             ensure!(registered.iter().any(|p|snapshot::key(p)==snapshot::key(target)),"이동할 서재를 다시 확인하세요.");
             settings.value["last_library_move_target"]=Value::String(key(target)?);
+            settings.value["last_selected_library"]=Value::String(key(target)?);
         }
         let mut map=Remap::build(&plan.rows);
         let tx=connection.db.transaction_with_behavior(TransactionBehavior::Immediate)?;

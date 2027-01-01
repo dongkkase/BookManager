@@ -60,28 +60,52 @@ pub(super) fn dialog_caption(title: impl interface::Caption, weight: f32, ink: u
     label(title, 12., weight, ink).text_size(px(size)).line_height(px((size * 1.28).max(14.)))
 }
 
-pub(super) fn shortcut(key: &str, weight: f32, ink: u32, bg: u32, dialog: bool) -> Div {
+pub(super) fn button_line(title: impl interface::Caption, weight: f32, ink: u32, w: &Window) -> ShapedLine {
+    style::Lettering::workspace_at_size(button_size(), weight, ink).shape_weighted(&title.caption(), w)
+}
+
+pub(super) fn shortcut_line(key: &str, weight: f32, ink: u32, w: &Window) -> ShapedLine {
     let size = (interface::size(10.) + interface::size(11.)) * 0.5;
-    let height = if dialog { interface::size(12.) } else { size * 1.1 };
-    label(key.to_owned(), 10., weight, ink).text_size(px(size)).line_height(px(height))
-        .min_w(px(17.)).text_center().border_1().rounded(px(4.))
+    // MetadataWorkspace.css resets the inherited letter spacing on kbd.
+    style::Lettering { size, weight, ink, spacing: 0. }.shape_weighted(key, w)
+}
+
+pub(super) fn shortcut(line: ShapedLine, ink: u32, bg: u32, dialog: bool) -> Div {
+    let height = if dialog { interface::size(12.) } else { f32::from(line.font_size) * 1.1 };
+    center().flex_none().child(style::shaped_caption(line, height))
+        .min_w(px(17.)).border_1().rounded(px(4.))
         .border_color(rgb(mix(bg, ink, 0.27))).px(px(4.)).py(px(2.))
 }
 
-pub(super) fn action_at(layout: Layout, c: Colors, tone: Tone, symbol: &'static str, title: impl interface::Caption, key: &str, over: f32) -> Div {
+fn action_frame(layout: Layout, c: Colors, tone: Tone, over: f32) -> (Div, u32, u32) {
     let (ink, bg, edge) = match tone {
         Tone::Danger => (c.danger, mix(c.card,c.danger,over*0.09), c.line),
         Tone::Neutral => (mix(c.ink,c.accent,over), mix(c.card,c.hover,over), c.line),
         Tone::Tonal => (c.accent, mix(c.tint,c.hover,over), mix(c.tint,c.hover,over)),
         Tone::Primary => (c.button, mix(c.accent,c.ink,over*0.14), mix(c.accent,c.ink,over*0.14)),
     };
-    let size = button_size();
-    center().h(px(layout.action())).flex_none().gap(px(6.)).rounded(px(8.)).border_1()
+    let face = center().h(px(layout.action())).flex_none().gap(px(6.)).rounded(px(8.)).border_1()
         .px(px(if layout.compact { 8. } else { 11. })).border_color(rgb(edge)).bg(rgb(bg))
-        .shadow(shadow(0x27364408, 1., 2.))
-        .when(!symbol.is_empty(), |n| n.child(icon(symbol, 15., ink)))
-        .child(label(title, 12., 560., ink).text_size(px(size)).line_height(px(size * 1.25)))
-        .when(!key.is_empty(), |n| n.child(shortcut(key, 560., ink, bg, false)))
+        .shadow(shadow(0x27364408, 1., 2.));
+    (face, ink, bg)
+}
+
+pub(super) fn action_at(layout: Layout, c: Colors, tone: Tone,
+    (symbol, title, key): (&'static str, &'static str, &str), over: f32, w: &Window) -> Div {
+    let (face, ink, bg) = action_frame(layout, c, tone, over);
+    face.when(!symbol.is_empty(), |n| n.child(icon(symbol, 15., ink)))
+        .child(style::shaped_caption(button_line(title, 560., ink, w), button_size() * 1.25))
+        .when(!key.is_empty(), |n| n.child(shortcut(shortcut_line(key, 560., ink, w), ink, bg, false)))
+}
+
+pub(super) fn save_button(layout: Layout, c: Colors, tone: Tone, title: String, key: &'static str, effect: comic_button::Effect, w: &Window) -> Div {
+    let (face, ink, bg) = action_frame(layout, c, tone, effect.over);
+    let title = button_line(title, 560., ink, w);
+    let key = shortcut_line(key, 560., ink, w);
+    let keycap = shortcut(key.clone(), ink, bg, false);
+    let style = comic_button::Face { ink, bg, split: if layout.compact { 27. } else { 30. } };
+    effect.face(face, style::shaped_caption(title.clone(), button_size() * 1.25), Some(keycap), style,
+        move |_| (title, Some(key)))
 }
 
 pub(super) fn check(checked: bool, c: Colors) -> Div {

@@ -95,7 +95,6 @@ impl Panel {
 
     pub(super) fn update_picker(&mut self, w: &Window) {
         self.picker.sync_anchor(w);
-        if let Some(t) = &mut self.shipment { t.sync_picker(w); }
     }
 
     fn address(&self,cx:&App)->Option<Network> {
@@ -354,9 +353,9 @@ impl Desk {
                     if d.watcher!=token || d.busy {return;}
                     match refreshed {
                         Ok((devices,jobs)) if devices!=d.devices || jobs!=d.jobs=>{
+                            if let Some(dialog) = &mut d.shipment { dialog.sync_devices(&d.devices, &devices); }
                             d.devices=devices;
                             d.set_jobs(jobs);
-                            if let Some(dialog)=d.shipment.as_mut(){dialog.sync_devices(&d.devices);}
                             cx.notify();
                         }
                         Err(_) if d.error.is_none()=>{d.fail("기기 목록을 갱신하지 못했습니다.");cx.notify();}

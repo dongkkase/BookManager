@@ -37,7 +37,7 @@ impl Desk {
         // A disabled or removed control no longer receives events. Leave the
         // next Tab or Escape with the window's dialog key handler.
         if focused && self.sharing_target(w).is_none() { self.focus.focus(w, cx); }
-        layer
+        layer.map(|view| view.children(self.peer_options(w, cx)))
     }
 
     fn sharing_button(&self, node: Div, id: impl Into<ElementId>, kind: Hover, cx: &Context<Self>,

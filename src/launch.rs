@@ -10,10 +10,28 @@ pub(crate) fn browser(link:&str)->bool {
     let Ok(url)=url::Url::parse(link) else{return false;};
     if !matches!(url.scheme(),"http"|"https") || url.host_str().is_none()
         || url.password().is_some() || !url.username().is_empty() || url.port().is_some(){return false;}
+    open_link(url.as_str())
+}
+
+fn everything_link(folder: &str) -> Option<String> {
+    use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+    // Match encodeURIComponent in the legacy Everything handler. The whole
+    // folder name is one query, even when it contains another URL.
+    const ESCAPES: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.')
+        .remove(b'!').remove(b'~').remove(b'*').remove(b'\'').remove(b'(').remove(b')');
+    let query = folder.trim();
+    (!query.is_empty()).then(|| format!("es:{}", utf8_percent_encode(query, ESCAPES)))
+}
+
+pub(crate) fn search_everything(folder: &str) -> bool {
+    everything_link(folder).is_some_and(|url| open_link(&url))
+}
+
+fn open_link(url: &str) -> bool {
     #[cfg(windows)]
     {
         use windows::{core::{PCWSTR,w},Win32::UI::{Shell::ShellExecuteW,WindowsAndMessaging::SW_SHOWNORMAL}};
-        let arg:Vec<_>=url.as_str().encode_utf16().chain([0]).collect();
+        let arg:Vec<_>=url.encode_utf16().chain([0]).collect();
         // Both strings are NUL-terminated for the lifetime of the ShellExecute call.
         let result=unsafe{ShellExecuteW(None,w!("open"),PCWSTR(arg.as_ptr()),None,None,SW_SHOWNORMAL)};
         result.0 as isize>32
@@ -21,7 +39,7 @@ pub(crate) fn browser(link:&str)->bool {
     #[cfg(not(windows))]
     {
         let program=if cfg!(target_os="macos"){"/usr/bin/open"}else{"xdg-open"};
-        std::process::Command::new(program).arg(url.as_str()).output().is_ok_and(|v|v.status.success())
+        std::process::Command::new(program).arg(url).output().is_ok_and(|v|v.status.success())
     }
 }
 
@@ -48,6 +66,18 @@ pub(crate) fn folder(path:&Path,simulate:bool)->Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn everything_encodes_the_folder_as_a_single_query() {
+        assert!(super::everything_link("  ").is_none());
+        assert_eq!(super::everything_link(" (Book 1)! #2 & 100% ").as_deref(), Some("es:(Book%201)!%20%232%20%26%20100%25"));
+        for query in ["작품 [특별] #1 & 2", "100% \"제목\"?", "file:///example", "C:\\책", "javascript:alert(1)"] {
+            let link = super::everything_link(query).unwrap();
+            let text = link.strip_prefix("es:").unwrap();
+            assert!(!text.contains([':', '/', '\\', '?', '#', ' ']));
+            assert_eq!(percent_encoding::percent_decode_str(text).decode_utf8().unwrap(), query);
+        }
+    }
+
     #[test]
     fn folder_requires_an_existing_absolute_directory() {
         let tmp=tempfile::tempdir().unwrap();

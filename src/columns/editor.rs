@@ -53,13 +53,14 @@ pub(crate) struct Editor {
     original: Preset,
     named: NamedLayouts,
     target: Option<String>,
+    picker: Option<SelectPopup<LayoutField>>,
 }
 
 impl Editor {
     fn open(saved: &Layouts, browser: &Browser, name: Option<&str>) -> Self {
         let current = saved.preset(browser);
         let target = name.filter(|name| saved.named.contains_key(*name)).map(String::from);
-        Self { original: current.clone(), current, named: saved.named.clone(), target }
+        Self { original: current.clone(), current, named: saved.named.clone(), target, picker: None }
     }
 
     pub(crate) fn active(&self) -> &Preset {

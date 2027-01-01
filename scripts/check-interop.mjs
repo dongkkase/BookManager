@@ -493,6 +493,12 @@ async function verify() {
         await step('organize-work-books');
         assert.deepEqual((await step('organize-files-move')).moves, [2, 0, 0]);
         const afterMove = await step('organize-files-move-apply');
+        assert.equal(afterMove.notice, '2개의 항목을 라이브러리로 이동했습니다.');
+        assert.equal(afterMove.controls.selection, 0);
+        const moveConfig = JSON.parse(readFileSync(join(source, 'config.json'), 'utf8'));
+        for (const key of ['last_library_move_target', 'last_selected_library']) {
+            assert.equal(library.normalizeFilePath(moveConfig[key]), library.normalizeFilePath(folder));
+        }
         assert.equal(afterMove.shelfFocus, true, '이동 대화상자를 닫고 서재에 초점 복귀');
         assert.equal(afterMove.renderedFocus, true);
         const moved = [pdf, epub].map(file => join(folder, 'books', file.split('/').at(-1)));
@@ -528,13 +534,13 @@ async function verify() {
         console.log('파일 메뉴 · 탐색기 위치, 이름 편집과 초점 복귀, 삭제 취소 뒤 선택과 파일 보존을 확인했습니다.');
         assert.deepEqual((await step('organize-key-rename')).rename, [1, 0, 0]);
         assert.deepEqual((await step('organize-files-set')).rename, [1, 1, 0]);
-        await step('organize-enter');
+        assert.equal((await step('organize-enter')).notice, '1개의 파일 이름을 변경했습니다.');
         const renamed = library.normalizeFilePath(join(folder, '바꾼 이름.epub'));
         assert.ok(!existsSync(epub) && readFileSync(renamed).equals(originalEpub));
         assert.equal((await library.listReadingStatesByPaths([renamed]))[0].status, 'completed');
         assert.equal((await lists('membership', { id, paths: [pdf, renamed] })).memberCount, 2);
         assert.equal(db.prepare('SELECT count(*) AS n FROM reading_completions WHERE path=?').get(renamed).n, 1);
-        await step('organize-key-undo');
+        assert.equal((await step('organize-key-undo')).notice, '이름 변경이 취소되었습니다. (1 files)');
         assert.ok(!existsSync(renamed) && readFileSync(epub).equals(originalEpub));
         assert.equal((await lists('membership', { id, paths: [pdf, epub] })).memberCount, 2);
         console.log('이름 변경 · 새 경로와 실행 취소 후의 컬렉션과 완독 기록을 확인했습니다.');
@@ -546,7 +552,7 @@ async function verify() {
         assert.ok(readFileSync(epub).equals(originalEpub) && !existsSync(join(folder, '바꾼 이름.zip')));
         await step('organize-files-direct');
         assert.deepEqual((await step('organize-files-no-extension')).rename, [1, 1, 0]);
-        await step('organize-enter');
+        assert.equal((await step('organize-enter')).notice, '파일 이름이 성공적으로 변경되었습니다.');
         assert.ok(readFileSync(renamed).equals(originalEpub) && !existsSync(epub));
         await step('organize-key-undo');
         assert.ok(readFileSync(epub).equals(originalEpub) && !existsSync(renamed));
@@ -668,10 +674,26 @@ async function verify() {
         assert.deepEqual(afterDelete.renamer.names, ['Cover.png', 'Page_02.png', '', 'Page_03.png']);
         assert.equal((await step('organize-ren-edit-after-delete')).work.renamer.names[1], 'Second.png');
         await step('organize-enter');
+        const output = join(folder, 'Pages.zip');
+        writeFileSync(output, 'occupied', { flag: 'wx' });
+        const blocked = (await step('organize-ren-run')).work;
+        assert.equal(blocked.menu, 'ArchiveDone');
+        assert.deepEqual(blocked.log.counts, [0, 0, 1]);
+        assert.equal(blocked.log.next, null);
+        assert.match(blocked.log.firstError, /같은 이름/);
+        assert.deepEqual(blocked.log.firstRow, ['Pages.cbz', blocked.log.firstError]);
+        assert.equal(blocked.log.cancelled, false);
+        assert.equal(readFileSync(output, 'utf8'), 'occupied');
+        assert.deepEqual(readFileSync(original), archiveBefore);
+        assert.deepEqual(blocked.renamer.names, ['Cover.png', 'Second.png', '', 'Page_03.png']);
+        await step('organize-key-escape');
+        rmSync(output);
         const complete = await step('organize-ren-run');
         assert.equal(complete.work.menu, 'ArchiveDone');
+        assert.deepEqual(complete.work.log.counts, [1, 0, 0]);
+        assert.equal(complete.work.log.completionCues, blocked.log.completionCues + 1);
+        assert.deepEqual(complete.work.log.firstRow, ['Pages.cbz', output]);
         assert.deepEqual(complete.work.pages, [3, 0, 0]);
-        const output = join(folder, 'Pages.zip');
         assert.ok(!existsSync(original));
         assert.deepEqual(readFileSync(join(folder, 'bak', 'Pages.cbz')), archiveBefore);
         const converted = new Zip(output);
@@ -769,7 +791,14 @@ async function verify() {
         assert.equal(planned.work.menu, 'None');
         assert.deepEqual(planned.work.organizer, [1, 4, 0, 3, 2]);
         assert.deepEqual(readFileSync(seriesInput), stored);
-        const organized = await step('organize-org-run');
+        const runOrganizer = async () => {
+            await step('organize-keys-bar-org-run-over');
+            const result = await step('organize-keys-bar-org-run');
+            assert.equal(result.work.menu, 'OrgDone');
+            assert.equal(result.work.log.cancelled, false);
+            return result;
+        };
+        const organized = await runOrganizer();
         assert.equal(organized.work.menu, 'OrgDone');
         assert.deepEqual(organized.work.log.counts, [2, 0, 0]);
         assert.equal(organized.work.log.next, 3);
@@ -973,7 +1002,58 @@ async function verify() {
         assert.equal(intake.art.groups, 1);
         assert.equal(intake.art.missing, 0);
         assert.deepEqual(intake.art.view, [true, true]);
-        const webHits = (await step('organize-tool-web')).work.tools.art;
+        // Automated searches stop before any external request. Exercise the
+        // same title selection and keyboard path as a normal workspace.
+        const artKey = async command => (await step(command)).work.tools.art;
+        assert.equal(intake.art.searchCount, 0);
+        for (const command of ['organize-tool-check', 'organize-tool-check', 'organize-tool-api-tab', 'organize-tool-local-tab']) {
+            assert.equal((await artKey(command)).searchCount, 0);
+        }
+        const clearedQuery = await artKey('organize-tool-art-clear');
+        assert.ok(clearedQuery.queryFocus && !clearedQuery.query);
+        assert.equal(clearedQuery.searchCount, 0);
+        const selectedCover = await artKey('organize-tool-art-row');
+        assert.ok(selectedCover.queueFocus && selectedCover.query);
+        assert.equal(selectedCover.engine, 'Google');
+        assert.equal(selectedCover.searchCount, 1);
+        assert.equal((await artKey('organize-tool-art-row')).searchCount, 2);
+        const lastFile = await artKey('organize-keys-end');
+        assert.ok(lastFile.queueFocus && lastFile.query !== selectedCover.query);
+        assert.equal(lastFile.searchCount, 3);
+        assert.equal((await artKey('organize-keys-end')).searchCount, 3);
+        const disabledPreview = await artKey('organize-tool-art-disabled-preview');
+        assert.deepEqual([disabledPreview.active, disabledPreview.searchCount], [lastFile.active, 3]);
+        const selectedFolder = await artKey('organize-tool-art-folder');
+        assert.equal(selectedFolder.query, basename(folder));
+        assert.equal(selectedFolder.searchCount, 4);
+        assert.equal((await artKey('organize-tool-art-folder')).searchCount, 5);
+        assert.equal((await artKey('organize-tool-api-tab')).searchCount, 5);
+        assert.ok((await artKey('organize-tool-art-clear')).queryFocus);
+        const catalogFile = await artKey('organize-tool-art-row');
+        assert.equal(catalogFile.source, 1);
+        assert.equal(catalogFile.query, selectedCover.query);
+        assert.equal(catalogFile.searchCount, 6);
+        await step('organize-tool-sources');
+        await step('organize-keys-home');
+        for (let i = 0; i < 4; i++) await step('organize-keys-down');
+        assert.equal((await artKey('organize-enter')).api, 'YES24');
+        const specific = await artKey('organize-tool-art-row');
+        assert.equal(specific.api, 'YES24');
+        assert.equal(specific.searchCount, 7);
+        await step('organize-tool-sources');
+        await step('organize-keys-home');
+        await step('organize-enter');
+        await step('organize-tool-gallery');
+        assert.equal((await artKey('organize-tool-art-folder')).searchCount, 7);
+        assert.equal((await artKey('organize-tool-art-row')).searchCount, 7);
+        assert.equal((await artKey('organize-tool-local-tab')).searchCount, 7);
+        const paddedQuery = await artKey('organize-tool-art-padding');
+        assert.ok(paddedQuery.queryFocus && paddedQuery.query === selectedCover.query);
+        assert.equal(paddedQuery.searchCount, 7);
+        const manualSearch = await artKey('organize-enter');
+        assert.ok(manualSearch.queryFocus);
+        assert.equal(manualSearch.searchCount, 8);
+        const webHits = await artKey('organize-tool-web');
         assert.equal(webHits.catalog, false);
         assert.equal(webHits.hits[0], 14);
         if (process.platform === 'darwin') assert.equal(webHits.zone, true);
@@ -1013,6 +1093,14 @@ async function verify() {
         const firstCover = (await step('organize-tool-art-search-first')).work.tools.art;
         assert.equal(firstCover.range.start, 0);
         assert.ok(firstCover.sourceOffset < lastCover.sourceOffset);
+        assert.ok((await artKey('organize-tool-art-padding')).queryFocus);
+        await step('organize-keys-end');
+        assert.notEqual((await artKey('organize-key-backspace')).query, firstCover.query);
+        for (let i = 0; i < 3; i++) await step('organize-tab');
+        const nextCovers = await artKey('organize-enter');
+        assert.equal(nextCovers.query, firstCover.query);
+        assert.equal(nextCovers.searchCount, firstCover.searchCount + 1);
+        await step('organize-tool-api');
         assert.equal((await step('organize-tool-sources')).work.menu, 'ToolChoice(Cover(3))');
         await step('organize-key-escape');
         const choice = (await step('organize-tool-choose')).work.tools.art;
@@ -1032,6 +1120,9 @@ async function verify() {
         assert.deepEqual(widthDraft.size, [...choice.size].reverse());
         const resized = (await step('organize-enter')).work.tools.editor.size;
         assert.deepEqual(resized, [384, Math.round(384 * choice.size[0] / choice.size[1])]);
+        assert.equal((await step('organize-tab')).work.tools.editor.focus, 'Some(Field(1))');
+        await step('organize-enter');
+        assert.equal((await step('organize-backtab')).work.tools.editor.focus, 'Some(Field(0))');
         assert.equal((await step('organize-tool-edit-draft')).work.tools.editor.draft, '257');
         const reverted = (await step('organize-key-escape')).work;
         assert.equal(reverted.menu, 'ImageEditor');
@@ -1050,6 +1141,11 @@ async function verify() {
         assert.deepEqual((await step('organize-gesture-edit-corner')).work.tools.editor.mask, [25, 20, 55, 70]);
         assert.deepEqual((await step('organize-gesture-edit-move')).work.tools.editor.mask, [35, 30, 55, 70]);
         assert.equal((await step('organize-gesture-edit-remove')).work.tools.editor.masks, 0);
+        assert.equal((await step('organize-gesture-edit-strength')).work.tools.editor.slider, 21);
+        assert.equal((await step('organize-keys-home')).work.tools.editor.slider, 1);
+        assert.equal((await step('organize-key-pageup')).work.tools.editor.slider, 11);
+        assert.equal((await step('organize-keys-end')).work.tools.editor.slider, 100);
+        assert.equal((await step('organize-key-pagedown')).work.tools.editor.slider, 90);
         assert.equal((await step('organize-key-escape')).work.menu, 'None');
         await step('organize-tool-edit');
         const crop = (await step('organize-tool-edit-crop')).work.tools.editor.size;
@@ -1068,11 +1164,23 @@ async function verify() {
         assert.equal(editedArt.work.menu, 'None');
         assert.deepEqual(editedArt.work.tools.art.size, crop);
         assert.deepEqual(readFileSync(volume2), beforeEdit);
-        assert.deepEqual((await step('organize-tool-image')).work.tools.art.size, choice.size);
+        const beforeOffer = await artKey('organize-tool-image');
+        assert.deepEqual(beforeOffer.size, choice.size);
         assert.equal((await step('organize-tool-offer')).work.menu, 'ToolReceive');
+        assert.equal((await step('organize-keys-bar-leave')).controls.control, 'tool-append');
+        assert.equal((await step('organize-keys-tab')).controls.control, 'tool-replace');
+        assert.equal((await step('organize-keys-tab')).controls.control, 'tool-cancel');
         assert.equal((await step('organize-key-escape')).work.tools.count, 2);
         await step('organize-tool-offer');
-        assert.equal((await step('organize-enter')).work.tools.count, 4);
+        const appendedCovers = (await step('organize-enter')).work.tools;
+        assert.equal(appendedCovers.count, 4);
+        for (const field of ['active', 'query', 'candidates', 'searchCount']) {
+            assert.equal(appendedCovers.art[field], beforeOffer[field]);
+        }
+        await step('organize-tool-offer');
+        const repeatedOffer = (await step('organize-enter')).work;
+        assert.equal(repeatedOffer.menu, 'None');
+        assert.equal(repeatedOffer.tools.count, 4);
         assert.equal((await step('organize-tool-art-help')).work.menu, 'ArtHelp');
         assert.equal((await step('organize-tab')).work.tools.art.helpFocus, 0);
         assert.equal((await step('organize-tab')).work.tools.art.helpFocus, 1);
@@ -1085,7 +1193,6 @@ async function verify() {
         assert.equal((await step('organize-backtab')).work.tools.art.helpFocus, 2);
         assert.equal((await step('organize-enter')).work.menu, 'None');
         await step('organize-tool-local-tab');
-        const artKey = async command => (await step(command)).work.tools.art;
         assert.equal((await artKey('organize-tool-art-split')).splitFocus, true);
         const minTable = (await artKey('organize-keys-home')).tableHeight;
         const maxTable = (await artKey('organize-keys-end')).tableHeight;
@@ -1182,9 +1289,24 @@ async function verify() {
         await step('organize-enter');
         assert.equal((await step('organize-tool-result')).work.menu, 'ArtDone');
         await step('organize-key-escape');
+        await step('organize-tool-art-restart');
+        await step('organize-tool-group');
+        assert.equal((await artKey('organize-tool-image')).candidates, 1);
+        await step('organize-tool-art-list');
+        await step('organize-keys-end');
+        await step('organize-tool-file');
+        const retainedCover = await artKey('organize-tool-image');
+        assert.equal(retainedCover.candidates, 2);
+        assert.equal((await step('organize-tool-check')).work.tools.checked, 4);
+        assert.equal((await step('organize-tool-check')).work.tools.checked, 0);
         await step('organize-tool-offer');
-        assert.equal((await step('organize-tool-replace')).work.tools.count, 2);
-        assert.equal((await step('organize-key-escape')).work.tools.count, 2);
+        assert.equal((await step('organize-keys-tab')).controls.control, 'tool-replace');
+        const replacedCovers = (await step('organize-enter')).work.tools;
+        const kept = replacedCovers.art;
+        assert.deepEqual([replacedCovers.count, replacedCovers.checked, kept.active, kept.candidates], [2, 0, 1, 2]);
+        for (const field of ['query', 'size', 'searchCount']) assert.deepEqual(kept[field], retainedCover[field]);
+        assert.equal((await step('organize-tool-check')).work.tools.checked, 2);
+        assert.equal((await artKey('organize-tool-group')).missing, 0);
         assert.ok((await artKey('organize-tool-art-list')).queueFocus);
         for (const position of [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2]]) {
             assert.deepEqual((await artKey('organize-tab')).queue, position);
@@ -1289,8 +1411,9 @@ async function verify() {
             assert.deepEqual(priorNames.counts, [2, 0, 0]);
             assert.equal(priorNames.lines, 3);
             await step('organize-key-escape');
-            await opts('more');
-            n = (await step('organize-enter')).work.tools.optimizer;
+            const appended = await step('organize-tool-opt-more');
+            assert.equal(appended.work.menu, 'None');
+            n = appended.work.tools.optimizer;
             assert.deepEqual([n.groups, n.pages, n.count], [2, 2, 155]);
             assert.deepEqual([n.visible, n.headers], [150, 2]);
             await opts('rescan-focus');
@@ -1581,7 +1704,12 @@ async function verify() {
             const { size, mtimeMs } = statSync(files[0]);
             await library.upsertFileInfo({ path: files[0], size, mtime: mtimeMs, title: '공유 제목', writer: '유지' });
             const run = async op => (await step('organize-tool-epub-' + op)).work.tools.compact;
-            let s = await run('open');
+            writeFileSync(files[1], 'invalid epub');
+            assert.equal((await run('open')).ready, 1);
+            copyFileSync(files[0], files[1]);
+            const retried = await step('organize-tool-epub-open');
+            assert.equal(retried.work.menu, 'None');
+            let s = retried.work.tools.compact;
             assert.deepEqual([s.count,s.checked,s.ready,s.backup,s.rows], [2,2,2,true,7]);
             const compactKey = async op => (await step('organize-' + op)).work.tools.compact;
             const composition = await run('composition');
@@ -1665,6 +1793,7 @@ async function verify() {
             assert.ok((await run('remove')).max > 0);
             await run('size');
             assert.equal((await run('dimension')).exception, 256);
+            assert.equal((await run('open')).exception, 256);
             await run('copy');
             assert.equal((await run('more')).ready, 7);
             assert.equal((await run('compare')).comparing, true);
@@ -3976,12 +4105,36 @@ async function verify() {
             mkdirSync(inbox);
             mkdirSync(complete);
             const previous = new Zip();
-            previous.addFile('001.png', readFileSync(join(root, 'assets/app.png')));
+            const image = readFileSync(join(root, 'assets/app.png'));
+            previous.addFile('001.png', image);
             previous.writeZip(join(inbox, '모험 01권.zip'));
             previous.writeZip(join(complete, '모험 02권.zip'));
             launch();
             await step();
             await step('appearance-korean');
+            await step('organize-org-first');
+            // Replace the same folder twice. The second scan must see the changed ZIP contents.
+            const incoming = join(folder, 'drop', 'series');
+            mkdirSync(incoming, { recursive: true });
+            const replace = async () => {
+                const over = await step('organize-gesture-queue-replace-series');
+                assert.equal(over.work.dropOverlay[2], 'replace');
+                const next = await step('organize-gesture-queue-replace-submit');
+                assert.equal(next.work.delivery[0], over.work.delivery[0] + 1);
+                assert.deepEqual(next.work.queues[0], [1, 1, 0, 0]);
+                return next.work.organizerFocus;
+            };
+            const archive = join(incoming, '새 책 01~02권.zip');
+            for (const title of ['새 책 01권', '새 책 02권']) {
+                const zip = new Zip();
+                zip.addFile(title + '/001.png', image);
+                zip.writeZip(archive);
+                const cleared = await step('organize-keys-bar-work-check');
+                assert.equal(cleared.work.queues[0][1], 0);
+                const current = await replace();
+                assert.deepEqual(current.originals, [title]);
+                assert.deepEqual(current.proposed, [title + '.cbz']);
+            }
             await step('organize-org-first');
             await step('organize-org-destination');
             await step('organize-enter');
@@ -3991,8 +4144,50 @@ async function verify() {
             await step('organize-org-star');
             const corrected = await step('organize-enter');
             assert.deepEqual(corrected.work.organizerFocus.proposed, ['모험★ 01권.cbz']);
-            assert.equal((await step('organize-org-run')).work.menu, 'OrgDone');
-            assert.ok(existsSync(join(folder, '(미완) 모험', '모험★ 01권.cbz')));
+            const original = join(inbox, '모험 01권.zip');
+            const originalBytes = readFileSync(original);
+            const target = join(folder, '(미완) 모험', '모험★ 01권.cbz');
+            const backup = join(inbox, 'bak');
+            const journal = join(temp, 'rust', 'outputs.pending.json');
+            for (const [file, detail, cues] of [[backup, /백업/, 1], [journal, /outputs\.pending\.json/, 2]]) {
+                writeFileSync(file, 'keep', { flag: 'wx' });
+                const failure = (await runOrganizer()).work.log;
+                assert.deepEqual(failure.counts, [0, 0, 1]);
+                assert.equal(failure.next, null);
+                assert.match(failure.firstError, detail);
+                assert.equal(failure.completionCues, cues);
+                assert.deepEqual(readFileSync(original), originalBytes);
+                assert.ok(!existsSync(target));
+                assert.equal(readFileSync(file, 'utf8'), 'keep');
+                rmSync(file);
+                await step('organize-key-escape');
+            }
+            // Reject the catalog write after the archive and backup have both moved.
+            await library.upsertFileInfo({ path: original, size: originalBytes.length,
+                mtime: statSync(original).mtimeMs, title: 'Rollback fixture' });
+            db.exec(`CREATE TRIGGER stop_archive BEFORE INSERT ON files WHEN NEW.path LIKE '%.cbz'
+                BEGIN SELECT RAISE(ABORT, 'forced catalog rejection'); END`);
+            try {
+                const rejected = (await runOrganizer()).work.log;
+                assert.deepEqual(rejected.counts, [0, 0, 1]);
+                assert.equal(rejected.next, null);
+                assert.match(rejected.firstError, /forced catalog rejection/);
+                assert.equal(rejected.completionCues, 3);
+                assert.deepEqual(readFileSync(original), originalBytes);
+                assert.ok(!existsSync(target) && !existsSync(journal) && !existsSync(join(backup, basename(original))));
+                assert.equal(db.prepare('SELECT title FROM files WHERE path=?').get(library.normalizeFilePath(original)).title,
+                    'Rollback fixture');
+            } finally {
+                db.exec('DROP TRIGGER stop_archive');
+            }
+            await step('organize-key-escape');
+            const saved = (await runOrganizer()).work.log;
+            assert.deepEqual(saved.counts, [1, 0, 0]);
+            assert.equal(saved.completionCues, 4);
+            assert.equal(saved.next, 1);
+            assert.ok(!existsSync(original));
+            assert.deepEqual(readFileSync(join(backup, basename(original))), originalBytes);
+            assert.deepEqual(new Zip(target).readFile('001.png'), image);
             await step('organize-key-escape');
             await quit();
             launch();

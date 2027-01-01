@@ -1,6 +1,6 @@
 use super::*;
 use crate::style::{mix, text_style, Passage};
-use super::super::layout::{dialog_caption, shortcut, Layout};
+use super::super::layout::{button_line, button_size, dialog_caption, shortcut, shortcut_line, Layout};
 
 pub(super) fn fit_cover(picture: &Picture, width: f32, height: f32) -> (f32, f32) {
     let size = picture.size(0);
@@ -10,13 +10,13 @@ pub(super) fn fit_cover(picture: &Picture, width: f32, height: f32) -> (f32, f32
 
 pub(super) fn action_height() -> f32 { (2. * interface::size(14.)).max(34.) }
 
-fn action(c: Colors, primary: bool, symbol: &'static str, title: &'static str, key: &str, weight: f32) -> Div {
+fn action(c: Colors, primary: bool, symbol: &'static str, title: &'static str, key: &str, weight: f32, w: &Window) -> Div {
     let (ink, bg, edge) = if primary { (c.button, c.accent, c.accent) } else { (c.ink, c.card, c.line) };
     center().h(px(action_height())).flex_none().gap(px(6.)).rounded(px(8.)).border_1()
         .px(px(12.)).border_color(rgb(edge)).bg(rgb(bg))
         .when(!symbol.is_empty(), |n| n.child(icon(symbol, 15., ink)))
-        .child(dialog_caption(title, weight, ink))
-        .when(!key.is_empty(), |n| n.child(shortcut(key, weight, ink, bg, true)))
+        .child(style::shaped_caption(button_line(title, weight, ink, w), (button_size() * 1.28).max(14.)))
+        .when(!key.is_empty(), |n| n.child(shortcut(shortcut_line(key, weight, ink, w), ink, bg, true)))
 }
 
 fn source_height() -> f32 { (interface::size(11.) + 10.).max(21.) }
@@ -115,8 +115,14 @@ impl Desk {
     pub(crate) fn metadata_results_window(&mut self, w: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let active = matches!(self.menu, Menu::MetaSearch | Menu::MetaSources);
-        let geo = Geometry::new(self.width, self.height, self.work.metadata.explorer.size);
+        let mut geo = Geometry::new(self.width, self.height, self.work.metadata.explorer.size);
         let reduced = cx.global::<crate::settings::Motion>().reduced(cx);
+        let entrance = self.work.metadata.explorer.entrance.metadata_search(reduced, w);
+        let scale = 0.985 + 0.015 * entrance;
+        geo.width *= scale;
+        geo.height *= scale;
+        geo.results *= scale;
+        self.work.metadata.explorer.titles.highlight(reduced, w);
         if let Some(session) = &mut self.work.metadata.explorer.session {
             let selected = session.current();
             session.highlights.resize_with(session.results.items.len(), style::SelectionHighlight::default);
@@ -129,6 +135,7 @@ impl Desk {
             let panel = self.controls(keyboard::Area::Options, |s| s.result_search_dialog(geo,focused,w,cx));
             self.keys.wrap_dialog(panel)
         } else { keyboard::passive(|| self.result_search_dialog(geo,None,w,cx)) };
+        let dialog = dialog.top(px(14. * (1. - entrance))).opacity(entrance);
         let opacity = self.work.metadata.explorer.backdrop.ease_out(true, 240., reduced, w);
         let mut tint = c.scrim();
         tint.a *= opacity;
@@ -154,7 +161,7 @@ impl Desk {
         let state = &self.work.metadata;
         let d = &state.explorer;
         let session = d.session.as_ref();
-        let pending = state.lookup.pending && session.is_none_or(|v| !v.detail_pending && !v.assist.busy);
+        let pending = state.lookup.pending && session.is_none_or(|v| !v.detail_pending && v.assist.running.is_none());
         let status = result_status(session, pending, &state.lookup.error);
         let mut shadows = c.floating_shadow();
         if self.menu == Menu::MetaSearch && self.keys.dialog_focused(w) && w.last_input_was_keyboard() {
@@ -187,7 +194,7 @@ impl Desk {
                 s.drag = Some(Drag::SearchResultsSize(e.position.x.into(),e.position.y.into(),geo.width,geo.height));
                 cx.stop_propagation();
             }));
-        dialog.child(content).child(self.result_search_footer(geo,cx)).child(grip)
+        dialog.child(content).child(self.result_search_footer(geo,w,cx)).child(grip)
     }
 
     fn result_search_header(&self, geo: Geometry, pending: bool, w: &Window, cx: &Context<Self>) -> Div {
@@ -205,6 +212,10 @@ impl Desk {
         heading = heading.child(grow());
         if let Some(v) = session {
             let mut message = v.assist.status.clone();
+            if !state.explorer.cache_error.is_empty() {
+                if !message.is_empty() { message.push('\n'); }
+                message.push_str(&state.explorer.cache_error);
+            }
             let failures = v.failure_details();
             if v.results.received > 0 && !failures.is_empty() {
                 let sources = v.results.errors.iter().map(|(source, _)| interface::tr(source.display_name()))
@@ -225,9 +236,13 @@ impl Desk {
                 heading = heading.child(if failures.is_empty() { alert } else { title_hint(alert, failures, c) });
             }
         }
-        let close = center().size(px(34.)).flex_none().rounded(px(8.)).group("meta-close")
-            .child(icon("X",17.,c.muted).group_hover("meta-close", move |n| n.text_color(rgb(c.accent))));
-        heading = heading.child(click(close,"query-close-top",cx,|s,w,cx| {s.close_discovery(w,cx);}).hover(move |n|n.bg(rgb(c.tint))));
+        let close_key = shell::BarButton::Context(Menu::MetaSearch, "query-close-top", 0);
+        let over = self.bar_hover.amount(close_key);
+        let close = center().w(px(34.)).h(px(interface::size(24.).max(34.))).flex_none().rounded(px(8.))
+            .bg(rgb(mix(c.card, c.tint, over))).child(icon("X", 17., mix(c.muted, c.accent, over)));
+        heading = heading.child(self.bar_button(click(close, "query-close-top", cx, |s, w, cx| {
+            s.close_discovery(w, cx);
+        }), close_key, cx));
         let mut bar = row().w_full().gap(px(gap));
         if !geo.narrow {
             let title = dropdown::heading(interface::tr("검색 소스"), 13., 640., c, w).mr(px(3.));
@@ -241,8 +256,10 @@ impl Desk {
             ]))
             .child(line(source.display_name(),13.,450.,c.ink).min_w_0().flex_1()).child(dropdown::arrow(c.ink));
         let input = &state.dialog_query;
-        let settings = center().size(px(action_height() - 10.)).flex_none().rounded(px(6.)).group("result-settings")
-            .child(icon("Settings",15.,c.muted).group_hover("result-settings",move |n|n.text_color(rgb(c.accent))));
+        let settings_key = shell::BarButton::Context(Menu::MetaSearch, "meta-preferences", 0);
+        let over = self.bar_hover.amount(settings_key);
+        let settings = center().size(px(action_height() - 10.)).flex_none().rounded(px(8.))
+            .bg(rgb(mix(c.card, c.tint, over))).child(icon("Settings", 15., mix(c.muted, c.accent, over)));
         let field = row().relative().flex_1().min_w_0().h(px(action_height())).gap(px(12.)).pl(px(12.)).pr(px(4.))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(px(8.))
             .when(input.focus_handle(cx).is_focused(w), |n| n.shadow(vec![
@@ -251,22 +268,33 @@ impl Desk {
             .child(icon("Search",16.,c.muted))
             .child(TextInput::padded(input, row().flex_1().min_w_0().h_full()))
             .when_some(self.title_choices(cx), |field,options|field.child(gpui::deferred(options)))
-            .child(explain(click(settings,"meta-preferences",cx,Self::metadata_preferences)
-                .hover(move |n|n.bg(rgb(c.tint))),"메타데이터 검색 설정",c));
-        let search = action(c,true,"","검색","S",560.).px(px(10.));
+            .child(explain(self.bar_button(click(settings, "meta-preferences", cx, Self::metadata_preferences),
+                settings_key, cx), "메타데이터 검색 설정", c));
+        let search_key = shell::BarButton::Context(Menu::MetaSearch, "meta-query", 0);
         let enabled = !pending && !input.read(cx).content.trim().is_empty();
+        let over = if enabled { self.bar_hover.amount(search_key) } else { 0. };
+        let search = action(c, true, "", "검색", "S", 560., w).px(px(10.))
+            .bg(rgb(mix(c.accent, c.ink, 0.14 * over)));
         bar = bar.child(dropdown::Trigger::ResultSource.control(selector, cx)).child(field)
-            .child(if enabled { click(search,"meta-query",cx,|s,w,cx|s.discover(1,false,w,cx))
-                .hover(move|n|n.bg(rgb(mix(c.accent,c.ink,0.14)))) }
-                else { search.opacity(0.45).id("meta-query") });
-        let target=shell::BarButton::Context(Menu::MetaSearch,"identify",0);
-        let progress=self.bar_hover.amount(target);
-        let ink=mix(c.ink,c.accent,progress);
+            .child(if enabled {
+                self.bar_button(click(search, "meta-query", cx, |s, w, cx| s.discover(1, false, w, cx)), search_key, cx)
+            } else { search.opacity(0.45).id("meta-query") });
+        let target = shell::BarButton::Context(Menu::MetaSearch, "identify", 0);
+        let task = session.and_then(|v| v.assist.running);
+        let enabled = !pending && self.metadata_active().is_some() && task.is_none();
+        let over = if enabled { self.bar_hover.amount(target) } else { 0. };
+        let ink = mix(c.ink, c.accent, over);
+        let size = super::super::layout::button_size();
+        let face = Lettering::workspace_at_size(size, 560., ink);
+        let label = face.shape(interface::tr("AI 원제 찾기"), w);
+        let width = label.width;
+        let label = if task == Some(api::ai::Task::Identify) { face.shape(interface::tr("찾는 중..."), w) } else { label };
         let identify = center().h(px(action_height())).flex_none().gap(px(6.)).rounded(px(8.)).border_1()
-            .px(px(10.)).border_color(rgb(c.line)).bg(rgb(mix(c.card,c.tint,progress)))
-            .child(icon("Sparkles",15.,ink)).child(dialog_caption("AI 원제 찾기",560.,ink));
-        let identify = if pending || self.metadata_active().is_none() || session.is_some_and(|v| v.assist.busy) { identify.opacity(0.45).id("identify-local") }
-            else { explain(self.bar_button(click(identify,"identify-local",cx,Self::find_cover_title),target,cx),state.explorer.titles.tip(),c) };
+            .px(px(10.)).border_color(rgb(c.line)).bg(rgb(mix(c.card, c.tint, over)))
+            .child(icon("Sparkles", 15., ink)).child(center().min_w(width).child(style::shaped_caption(label, size * 1.28)));
+        let identify = if enabled {
+            explain(self.bar_button(click(identify, "identify-local", cx, Self::find_cover_title), target, cx), state.explorer.titles.tip(), c)
+        } else { identify.opacity(0.45).id("identify-local") };
         let mut controls = col().w_full().bg(rgb(c.soft)).px(px(margin)).gap(px(gap))
             .py(px(if geo.narrow { 9. } else { 14. })).border_b_1().border_color(rgb(c.line));
         controls = if geo.small { controls.child(bar).child(identify.w_full()) } else { controls.child(bar.child(identify)) };
@@ -301,7 +329,8 @@ impl Desk {
             for (j,&i) in v.visible.iter().enumerate() {
                 let hit = &v.results.items[i];
                 let selected = j == v.selected;
-                let ink = if selected { c.accent } else { c.ink };
+                let amount = v.highlights[i].amount;
+                let ink = mix(c.ink, c.accent, amount);
                 let cover = v.image.as_ref().filter(|_|selected).map(|p|&p.0)
                     .or_else(||v.thumbs.images.get(&i).and_then(Option::as_ref));
                 let artwork = if let Some(pic) = cover {
@@ -313,8 +342,8 @@ impl Desk {
                 };
                 let image = center().w(px(57.)).h(px(86.)).flex_none()
                     .child(artwork.rounded(px(5.)).shadow(style::css_shadow(0x0e23321a, 2., 6.)));
-                let source = line(hit.provider.display_name(),11.,interface::list_weight(630.),if selected { c.accent } else { c.muted })
-                    .px(px(7.)).line_height(px(source_height())).rounded(px(6.)).bg(rgb(if selected { c.tint } else { c.soft }));
+                let source = line(hit.provider.display_name(), 11., interface::list_weight(630.), mix(c.muted, c.accent, amount))
+                    .px(px(7.)).line_height(px(source_height())).rounded(px(6.)).bg(rgb(mix(c.soft, c.tint, amount)));
                 let score = if hit.score.is_empty() { "-" } else { &hit.score };
                 let top = row().w_full().gap(px(4.)).mb(px(8.)).child(source).child(grow())
                     .child(score_star(12.,c.gold)).child(label(score.to_owned(),13.,400.,c.gold)
@@ -336,7 +365,6 @@ impl Desk {
                     .child(line(sub,11.,460.,c.muted).mt(px(4.)).line_height(px(interface::size(11.) * 1.25)));
                 let key = shell::BarButton::Context(Menu::MetaSearch, "api-hit", i);
                 let edge = mix(c.line, c.edge, self.bar_hover.amount(key));
-                let amount = v.highlights[i].amount;
                 let node = row().w_full().min_h(px(108.)).flex_none().gap(px(13.)).p(px(10.))
                     .rounded(px(10.)).border_1().border_color(rgb(mix(edge, c.accent, amount)))
                     .bg(rgb(mix(c.card, c.tint, 0.56 * amount)))
@@ -378,7 +406,7 @@ impl Desk {
             } else { list = list.child(message); }
             if let Some(v) = failed
                 && let Some(url) = api::search_url(v.source, &v.term, v.page, &state.explorer.policy) {
-                let site = action(c, false, "ArrowUpRight", "사이트에서 검색", "", 560.);
+                let site = action(c, false, "ArrowUpRight", "사이트에서 검색", "", 560., w);
                 list = list.child(center().w_full().child(button(site, "api-open-search", c, cx,
                     move |_, _, cx| cx.open_url(&url))));
             }
@@ -393,21 +421,36 @@ impl Desk {
             if next {
                 pages = pages.child(grow()).child(line(interface::translated!("{} 페이지",number(page)),11.,400.,c.ink).min_w_0()).child(grow());
             }
+            let key = shell::BarButton::Context(Menu::MetaSearch, "api-page", index);
+            let enabled = !pending && if next { session.is_some_and(|v| v.results.next) } else { page > 1 };
+            let colors = self.result_button_colors(key, enabled);
             let node = center().h(px(page_height)).flex_none().px(px(if geo.narrow { 6. } else { 12. }))
-                .gap(px(6.)).rounded(px(8.)).border_1().border_color(rgb(c.line))
-                .when(!next,|n|n.child(icon("ChevronLeft",13.,c.ink)))
-                .child(dialog_caption(if next { "다음" } else if interface::current() == 1 { "Prev" } else { "이전" },580.,c.ink))
-                .when(next,|n|n.child(icon("ChevronRight",13.,c.ink)));
-            if !pending && if next { session.is_some_and(|v| v.results.next) } else { page > 1 } {
-                pages = pages.child(click(node,("api-page",index),cx,move |s,w,cx|s.hit_page(next,w,cx))
-                    .hover(move|n|n.bg(rgb(mix(c.card,0,0.07)))));
+                .gap(px(6.)).rounded(px(8.)).border_1().border_color(rgb(colors.line)).bg(rgb(colors.card))
+                .when(!next, |n| n.child(icon("ChevronLeft", 13., colors.ink)))
+                .child(dialog_caption(if next { "다음" } else if interface::current() == 1 { "Prev" } else { "이전" }, 580., colors.ink))
+                .when(next, |n| n.child(icon("ChevronRight", 13., colors.ink)));
+            if enabled {
+                let button = click(node, ("api-page", index), cx, move |s, w, cx| s.hit_page(next, w, cx));
+                pages = pages.child(self.bar_button(button, key, cx));
             } else { pages = pages.child(node.opacity(0.48)); }
         }
         col().w(px(geo.results)).flex_none().h_full().border_r_1().border_color(rgb(c.line))
             .child(summary).child(panel).child(pages)
     }
 
-    fn result_search_footer(&self, geo: Geometry, cx: &Context<Self>) -> Div {
+    fn result_button_colors(&self, key: shell::BarButton, enabled: bool) -> Colors {
+        // Legacy applies brightness(.93) to the whole button, including its icon and keycap.
+        let mut c = self.c;
+        if enabled {
+            let dim = 0.07 * self.bar_hover.amount(key);
+            for color in [&mut c.ink, &mut c.card, &mut c.line, &mut c.accent, &mut c.button] {
+                *color = mix(*color, 0, dim);
+            }
+        }
+        c
+    }
+
+    fn result_search_footer(&self, geo: Geometry, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let state = &self.work.metadata;
         let d = &state.explorer;
@@ -417,18 +460,24 @@ impl Desk {
                 .child(line("↑ ↓ 결과 이동 · 선택한 정보는 일괄 편집에만 채웁니다.",12.,500.,c.muted).min_w_0());
             footer = footer.child(explain(keyboard::focusable(hint,"api-cache",cx),"빠른 표시를 위해 검색 결과는 7일간 캐싱됩니다.",c));
         }
-        footer = footer.child(grow()).child(click(action(c,false,"","닫기","",580.),"query-close",cx,
-            |s,w,cx| { s.close_discovery(w,cx); }).hover(move|n|n.bg(rgb(mix(c.card,0,0.07)))));
+        let close_key = shell::BarButton::Context(Menu::MetaSearch, "query-close", 0);
+        let close = action(self.result_button_colors(close_key, true), false, "", "닫기", "", 580., w);
+        footer = footer.child(grow()).child(self.bar_button(click(close, "query-close", cx,
+            |s, w, cx| { s.close_discovery(w, cx); }), close_key, cx));
         if self.metadata_active().is_some_and(covers::editable) {
-            let cover = action(c,false,"Image","표지 사용","X",580.);
-            if self.can_pick_image() { footer = footer.child(click(cover,"query-image",cx,Self::pick_image)
-                .hover(move|n|n.bg(rgb(mix(c.card,0,0.07))))); }
-            else { footer = footer.child(cover.opacity(0.48)); }
+            let key = shell::BarButton::Context(Menu::MetaSearch, "query-image", 0);
+            let enabled = self.can_pick_image();
+            let cover = action(self.result_button_colors(key, enabled), false, "Image", "표지 사용", "X", 580., w);
+            if enabled {
+                footer = footer.child(self.bar_button(click(cover, "query-image", cx, Self::pick_image), key, cx));
+            } else { footer = footer.child(cover.opacity(0.48)); }
         }
-        let pick = action(c,true,"Check","선택","C",580.).min_w(px(102.));
-        if self.metadata_active().is_some() && !state.lookup.pending && !d.saving && d.session.as_ref().is_some_and(|v|v.hit().is_some()) {
-            footer.child(click(pick,"query-apply",cx,Self::select_hit)
-                .hover(move|n|n.bg(rgb(mix(c.accent,0,0.07)))))
+        let key = shell::BarButton::Context(Menu::MetaSearch, "query-apply", 0);
+        let enabled = self.metadata_active().is_some() && !state.lookup.pending && !d.saving
+            && d.session.as_ref().is_some_and(|v| v.hit().is_some());
+        let pick = action(self.result_button_colors(key, enabled), true, "Check", "선택", "C", 580., w).min_w(px(102.));
+        if enabled {
+            footer.child(self.bar_button(click(pick, "query-apply", cx, Self::select_hit), key, cx))
         } else { footer.child(pick.opacity(0.48)) }
     }
 }

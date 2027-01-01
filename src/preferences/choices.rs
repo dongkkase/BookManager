@@ -6,6 +6,7 @@ pub(super) struct Popup {
     list: List,
     cursor: Option<usize>,
     motion: MenuMotion,
+    effects: style::SelectEffects,
     origin: Pixels,
     viewport: Size<Pixels>,
     active: bool,
@@ -20,6 +21,7 @@ impl Panel {
         *self.popup.get_mut() = Some(Popup {
             list, cursor: None, origin: self.scroll.offset().y, viewport: w.viewport_size(),
             active: w.is_window_active(), motion: MenuMotion::new(Instant::now(), true),
+            effects: Default::default(),
         });
     }
 
@@ -68,7 +70,8 @@ impl Desk {
         let popup = state.as_mut()?;
         let list = popup.list;
         let open = p.selected.is_some();
-        if cx.global::<settings::Motion>().reduced(cx) {
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
+        if reduced {
             if !open { *state = None; return None; }
             popup.motion = MenuMotion::new(Instant::now(), false);
         }
@@ -112,6 +115,9 @@ impl Desk {
         let mut content = col().w_full().relative().flex_none().h(px(rows.top(rows.count)));
         let first = ((offset - 2. * rows.title - 5.) / rows.row).floor().max(0.) as usize;
         let end = ((offset + height) / rows.row).ceil() as usize + 1;
+        popup.effects.retain(first..end);
+        let pointer = w.mouse_position() - point(px(0.), self.titlebar);
+        let inside = open && pointer.y >= px(top) && pointer.y < px(top + height);
         for (i, value) in values.iter().enumerate().take(end).skip(first) {
             let y = rows.top(i);
             if list == List::Font && (i == 0 || i == interface::BUNDLED.len()) {
@@ -124,20 +130,20 @@ impl Desk {
             let current = i == cursor;
             // Keyboard navigation changes the active option but does not
             // move the pointer off the option it was hovering.
-            let pointed = open && !current && w.last_input_was_keyboard() && gpui::Bounds::new(
-                point(px(left + 6.), self.titlebar + px(top + 6. + y - offset)),
+            let pointed = inside && gpui::Bounds::new(
+                point(px(left + 6.), px(top + 6. + y - offset)),
                 size(px(width - 12. - gutter), px(rows.row)),
-            ).contains(&w.mouse_position());
+            ).contains(&pointer);
+            let (ink, background) = popup.effects.colors(i, current, pointed, c, reduced, w);
             let item = row().absolute().top(px(y)).w_full().h(px(rows.row)).gap(px(10.)).px(px(10.)).rounded(px(6.))
-                .text_color(rgb(if current || pointed { c.accent } else { c.ink }))
-                .when(pointed, |n| n.bg(rgb(c.hover)))
-                .when(current, |n| n.bg(rgb(c.tint)))
+                .text_color(rgb(ink)).bg(rgb(background))
                 .child(center().size(px(14.)).flex_none().when(selected == i, |n| n.child(icon("Check", 14., c.accent))))
                 .child(div().flex_1().min_w_0().truncate().font(interface::ui_font(450.))
                     .text_size(px(interface::size(13.))).line_height(px(leading(interface::size(13.), 1.4)))
                     .child(view::choice_name(list, value)));
             content = content.child(item.id(("pref-choice", i)).when(open, |n| n.cursor_pointer()
-                .when(!current, |n| n.hover(move |n| n.bg(rgb(c.hover)).text_color(rgb(c.accent))))
+                .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+                .on_hover(cx.listener(|_, _: &bool, _, cx| cx.notify()))
                 .on_click(cx.listener(move |s, _, _, cx| {
                     s.prefs.keyboard_nav = false;
                     s.accept_preference_choice(list, i);
@@ -152,12 +158,11 @@ impl Desk {
             .border_1().border_color(rgb(c.edge)).bg(rgb(c.card))
             .child(self.scroll_region(items.id("pref-choice-list").overflow_y_scroll(), &p.choices, 97, cx));
         if !open { return Some(menu); }
-        let trigger = p.form.bounds(slot).unwrap_or(anchor);
         Some(menu.occlude().on_mouse_down(MouseButton::Left, |_, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
         }).on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, _, cx| {
-            if trigger.contains(&e.position) { return; }
+            if anchor.contains(&e.position) { return; }
             s.prefs.selected = None;
             cx.notify();
         })))

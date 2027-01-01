@@ -38,24 +38,42 @@ impl Editor {
         if changed { format!("{label} *") } else { label.to_owned() }
     }
 
-    fn choices(&self, field: LayoutField, saved: &Layouts) -> Vec<(String, String, bool)> {
+    // Rendering the four fields only needs the active labels. Borrow the rows
+    // so a hover or menu animation doesn't rebuild every saved layout name.
+    fn choices(&self, field: LayoutField) -> impl Iterator<Item = (&str, &str, bool)> {
         let p = self.active();
-        let option = |key: &str, caption: &'static str, current: &str| {
-            (key.to_owned(), interface::tr(caption).to_owned(), key == current)
+        let count = match field {
+            LayoutField::Target => self.named.len() + 1,
+            LayoutField::Group => Group::OPTIONS.len(),
+            LayoutField::Sort => p.columns.len(),
+            LayoutField::Order => 2,
         };
-        match field {
-            LayoutField::Target => std::iter::once(None)
-                .chain(self.named.keys().map(|name| Some(name.as_str())))
-                .map(|key| (key.unwrap_or_default().to_owned(), self.target_label(key, saved), self.target.as_deref() == key))
-                .collect(),
-            LayoutField::Group => Group::OPTIONS.into_iter().map(|(group, key)| {
-                option(key, if group == Group::Off { "없음" } else { group.label() }, &p.group_key)
-            }).collect(),
-            LayoutField::Sort => p.columns.iter().filter(|col| col.sort().is_some()).map(|col| {
-                option(&col.key, columns::table::heading(col.index()), &p.sort_key)
-            }).collect(),
-            LayoutField::Order => vec![option("asc", "오름차순", &p.sort_order), option("desc", "내림차순", &p.sort_order)],
-        }
+        (0..count).filter_map(move |i| Some(match field {
+            LayoutField::Target => {
+                let name = i.checked_sub(1).and_then(|i| self.named.get_index(i)).map(|(k, _)| k.as_str());
+                (name.unwrap_or_default(), name.unwrap_or("현재 레이아웃"), name == self.target.as_deref())
+            }
+            LayoutField::Group => {
+                let (group, key) = Group::OPTIONS[i];
+                (key, if group == Group::Off { "없음" } else { group.label() }, key == p.group_key)
+            }
+            LayoutField::Sort => {
+                let col = &p.columns[i];
+                col.sort()?;
+                (col.key.as_str(), columns::table::heading(col.index()), col.key == p.sort_key)
+            }
+            LayoutField::Order => {
+                let (key, caption) = [("asc", "오름차순"), ("desc", "내림차순")][i];
+                (key, caption, key == p.sort_order)
+            }
+        }))
+    }
+
+    fn labels(&self, field: LayoutField, saved: &Layouts) -> Vec<String> {
+        self.choices(field).map(|(key, caption, _)| match field {
+            LayoutField::Target => self.target_label((!key.is_empty()).then_some(key), saved),
+            _ => interface::tr(caption).to_owned(),
+        }).collect()
     }
 }
 
@@ -66,36 +84,165 @@ impl Desk {
         let current = if field == LayoutField::Target {
             editor.target_label(editor.target.as_deref(), &self.table.saved)
         } else {
-            editor.choices(field, &self.table.saved).into_iter().find(|v| v.2)
-                .map_or_else(|| interface::tr(self.browser.sort_label()).to_owned(), |v| v.1)
+            let label = editor.choices(field).find(|v| v.2).map_or_else(|| self.browser.sort_label(), |v| v.1);
+            interface::tr(label).to_owned()
         };
+        let value = row().flex_1().min_w_0().h_full().pr(px(2.)).id(("layout-value", field as usize))
+            .child(Lettering::listing(12., 400., c.ink).ellipsis(current, leading(interface::size(12.), 1.5)).flex_1().min_w_0())
+            .child(icon("ToolAngleDown", 12., c.ink))
+            .when(!keyboard::is_passive(), |n| n
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
+                    w.prevent_default();
+                    cx.stop_propagation();
+                    s.toggle_layout_select(field, w, cx);
+                }))
+                .on_click(|_, _, cx| cx.stop_propagation()));
         let caption = Lettering::listing(11., 400., c.muted);
-        let body = row().min_w_0().h(px(picker_height())).gap(px(8.)).pl(px(10.)).pr(px(2.))
+        let body = row().min_w_0().h(px(picker_height())).gap(px(8.)).pl(px(10.))
             .when_else(field == LayoutField::Target, |n| n.w_full().flex_none(), |n| n.flex_1().flex_basis(px(0.)))
             .rounded(px(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
             .child(shaped_caption(caption.shape(interface::tr(field.title()), w), leading(caption.size, 1.5)))
-            .child(Lettering::listing(12., 400., c.ink).ellipsis(current, leading(interface::size(12.), 1.5)).flex_1().min_w_0())
-            .child(icon("ToolAngleDown", 12., c.ink));
-        button(body, field.id(), c, cx, move |s, w, cx| s.pop(Menu::LayoutChoice(field), w, cx))
+            .child(value);
+        keyboard::focusable(body, field.id(), cx).when(!keyboard::is_passive(), |n| n
+            .on_click(cx.listener(move |s, e, w, cx| {
+                if matches!(e, ClickEvent::Mouse(_)) { s.toggle_layout_select(field, w, cx); }
+                cx.stop_propagation();
+            })))
     }
 
-    pub(crate) fn layout_choices(&self, field: LayoutField, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let mut body = col().w_full().flex_none();
-        for (i, (key, text, active)) in self.table.editor.choices(field, &self.table.saved).into_iter().enumerate() {
-            let row = row().w_full().flex_none().h(px(interface::row_height(31.))).px(px(9.)).gap(px(8.))
-                .rounded(c.round(6.)).when(active, |n| n.bg(rgb(c.tint)))
-                .child(line(text, 12., 500., if active { c.accent } else { c.ink }).flex_1())
-                .when(active, |n| n.child(icon("Check", 14., c.accent)));
-            body = body.child(button(row, ("layout-choice", i), c, cx, move |s, w, cx| {
-                s.table.editor.update(field, &key);
-                if field == LayoutField::Target { s.keys.inner.set_offset(Point::default()); }
-                s.form_error = None;
-                s.restore_control(true, w, cx);
-            }));
-            keyboard::checked(active);
+    fn layout_select_anchor(&self, field: LayoutField, w: &Window) -> Option<(FocusHandle, Bounds<Pixels>)> {
+        let (focus, mut bounds) = self.keys.option_target(field.id())?;
+        // The outline belongs to the label, but the list starts at the select inside it.
+        let face = Lettering::listing(11., 400., self.c.muted);
+        let offset = face.shape(interface::tr(field.title()), w).width + px(18.);
+        bounds.origin.x += offset;
+        bounds.size.width = (bounds.size.width - offset).max(px(2.));
+        Some((focus, bounds.inset(px(1.))))
+    }
+
+    fn toggle_layout_select(&mut self, field: LayoutField, w: &mut Window, cx: &mut Context<Self>) {
+        let Some((focus, anchor)) = self.layout_select_anchor(field, w) else { return; };
+        focus.focus(w, cx);
+        self.keys.select_search = Default::default();
+        let editor = &mut self.table.editor;
+        if let Some(menu) = editor.picker.as_mut().filter(|p| !p.motion.closing && p.field == field) {
+            menu.motion.advance(false, Instant::now());
+        } else {
+            let labels = editor.labels(field, &self.table.saved);
+            if labels.is_empty() { return; }
+            let checked = editor.choices(field).position(|v| v.2).unwrap_or(0);
+            editor.picker = Some(SelectPopup::workspace(field, anchor, labels, checked, vec![], w, cx));
         }
-        body
+        cx.notify();
+    }
+
+    fn update_layout_choice(&mut self, field: LayoutField, index: usize) {
+        let option = self.table.editor.choices(field).nth(index).and_then(|(key, _, active)| (!active).then(|| key.to_owned()));
+        let Some(key) = option else { return; };
+        self.table.editor.update(field, &key);
+        if field == LayoutField::Target { self.keys.inner.set_offset(Point::default()); }
+        self.form_error = None;
+    }
+
+    fn choose_layout_option(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.table.editor.picker.as_mut().filter(|p| !p.motion.closing) else { return; };
+        let field = menu.field;
+        menu.motion.advance(false, Instant::now());
+        self.update_layout_choice(field, index);
+        if let Some((focus, _)) = self.keys.option_target(field.id()) { focus.focus(w, cx); }
+        cx.notify();
+    }
+
+    pub(crate) fn layout_select_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let mods = e.keystroke.modifiers;
+        if mods.control || mods.platform || e.prefer_character_input { return false; }
+        let key = e.keystroke.key.as_str();
+        if let Some(menu) = self.table.editor.picker.as_mut().filter(|p| !p.motion.closing) {
+            if key == "tab" {
+                menu.motion.advance(false, Instant::now());
+                return false;
+            }
+            match key {
+                "escape" | "f4" => menu.motion.advance(false, Instant::now()),
+                "up" if mods.alt => menu.motion.advance(false, Instant::now()),
+                "space" | "enter" => if !e.is_held {
+                    let i = menu.cursor;
+                    self.choose_layout_option(i, w, cx);
+                },
+                _ => menu.navigate(key, w, cx),
+            }
+            return true;
+        }
+        let active = self.option_target(w).map(|(name, _)| name);
+        use LayoutField::*;
+        let Some(field) = [Target, Group, Sort, Order].into_iter().find(|f| Some(f.id()) == active) else {
+            return false;
+        };
+        if matches!(key, "space" | "enter" | "f4" | "up" | "down") {
+            if !e.is_held { self.toggle_layout_select(field, w, cx); }
+            return true;
+        }
+        if let Some(prefix) = self.keys.select_search.typed(e, w, cx) {
+            let labels = self.table.editor.labels(field, &self.table.saved);
+            let selected = self.table.editor.choices(field).position(|v| v.2);
+            if let Some(i) = prefix.find(labels.len(), selected, |i| &labels[i]) {
+                self.update_layout_choice(field, i);
+            }
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn layout_select_view(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
+        let mut menu = self.table.editor.picker.take()?;
+        if self.menu != Menu::Columns { return None; }
+        let (focus, anchor) = self.layout_select_anchor(menu.field, w)?;
+        let closing = menu.motion.closing;
+        if !menu.anchored(Some(anchor), w) || !closing && (!focus.is_focused(w) || !self.automated && !w.is_window_active()) {
+            return None;
+        }
+        let (_, label) = self.keys.option_target(menu.field.id())?;
+        let selected = self.table.editor.choices(menu.field).position(|v| v.2).unwrap_or(0);
+        let list = menu.workspace_view(selected, self, w, cx, Self::choose_layout_option)?;
+        self.table.editor.picker = Some(menu);
+        if closing { return Some(list); }
+        Some(list.on_mouse_down_out(cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+            if !label.inset(px(-1.)).contains(&e.position) && let Some(menu) = &mut s.table.editor.picker {
+                menu.motion.advance(false, Instant::now());
+                cx.notify();
+            }
+        })))
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn layout_select_point(&self, part: &str, w: &Window) -> Point<Pixels> {
+        assert_eq!(self.menu, Menu::Columns);
+        match part {
+            "group-label" => {
+                let (_, r) = self.keys.option_target("layout-group").unwrap();
+                point(r.left() + px(16.), r.center().y)
+            }
+            "sort" => self.layout_select_anchor(LayoutField::Sort, w).unwrap().1.center(),
+            "last" => self.table.editor.picker.as_ref().unwrap().option_point(w, true),
+            _ => panic!("unknown layout control"),
+        }
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn layout_choice_moving(&self) -> bool {
+        self.table.editor.picker.as_ref().is_some_and(|p| p.motion.running())
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn probe_layout_choices(&self, controls: &mut serde_json::Value, w: &Window) {
+        if let Some(menu) = self.table.editor.picker.as_ref().filter(|p| !p.motion.closing) {
+            let editor = &self.table.editor;
+            controls["menu"] = "layout-choice".into();
+            controls["count"] = editor.choices(menu.field).count().into();
+            controls["cursor"] = menu.cursor.into();
+            controls["checked"] = editor.choices(menu.field).position(|v| v.2).into();
+            controls["layoutBounds"] = serde_json::json!(menu.position(w));
+        }
     }
 
     pub(crate) fn layout_column_preview(&self) -> Option<Div> {

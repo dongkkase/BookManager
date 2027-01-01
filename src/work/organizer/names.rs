@@ -28,6 +28,13 @@ pub fn folder(path:&Path)->String {
     path.file_name().unwrap_or_default().to_string_lossy().nfc().collect()
 }
 
+// The editable field accepts either separator, even before its path exists.
+pub(super) fn action_folder_name(path: &Path) -> Option<&str> {
+    let tail = path.to_str()?.trim().trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next()?.trim();
+    let drive = matches!(tail.as_bytes(), [letter, b':'] if letter.is_ascii_alphabetic());
+    (!drive && !matches!(tail, "" | "." | "..")).then_some(tail)
+}
+
 fn numbered(value: &str, chapter: bool) -> String {
     match crate::interface::current() {
         1 => format!("{}{value}", if chapter { 'c' } else { 'v' }),

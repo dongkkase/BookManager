@@ -118,6 +118,7 @@ pub(super) struct Bar {
     request: u64,
     pub advanced:[bool;3],
     pub dropdown: Option<SelectPopup<usize>>,
+    select_search: crate::style::SelectSearch,
     pub changed: Option<transition::Transition>,
     pub preview:Option<Option<usize>>,
     loading:bool,
@@ -134,6 +135,7 @@ impl Default for Bar {
         Self{open:false,sheet:Sheet::Voices,voices:vec![],settings:Arc::new(Options::parse(&Value::Null,100)),
             history:Default::default(),ready:false,available:[false;3],focus_selected:false,listening:None,request:0,
             advanced:[false;3],dropdown:None,changed:None,preview:None,loading:false,epoch:0,current:None,saves:None,import:0,
+            select_search: Default::default(),
             style_import:StyleImport::Ready,cleared_role:None}
     }
 }

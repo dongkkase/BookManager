@@ -6,6 +6,10 @@ fn photo_sample(i: usize) -> RgbaImage {
 }
 
 impl Desk {
+    pub(crate) fn author_source_moving(&self) -> bool {
+        self.portraits.editor.as_ref().and_then(|edit| edit.source_picker.as_ref()).is_some_and(|p| p.motion.running())
+    }
+
     pub(crate) fn author_dialog_probe(&self, w: &Window, cx: &App) -> serde_json::Value {
         let Some(edit) = &self.portraits.editor else { return serde_json::Value::Null; };
         serde_json::json!({
@@ -17,7 +21,8 @@ impl Desk {
             "biographyDragging": matches!(self.drag, Some(crate::Drag::AuthorBiography(..))),
             "queryLimit": edit.query.read(cx).max_length,
             "profileLimits": edit.inputs.each_ref().map(|field| field.read(cx).max_length),
-            "provider": edit.source, "providerMenu": edit.source_picker,
+            "provider": edit.source, "providerMenu": edit.source_cursor(),
+            "providerBounds": edit.source_picker.as_ref().map(|p| p.position(w)),
             "choice": edit.pending_profile.is_some(), "candidate": edit.selected,
             "photo": edit.photo_edit.as_ref().map(|p| p.asset.dimensions()),
             "pictureMenu": self.picture_cursor(), "scroll": f32::from(-edit.scroll.offset().y),

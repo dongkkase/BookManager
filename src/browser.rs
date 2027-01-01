@@ -483,12 +483,14 @@ impl Browser {
         self.files_only = false;
         self.tags = Default::default();
     }
+    pub(crate) fn push_history(&mut self, from: Route) {
+        self.back.push(from);
+        if self.back.len() > 100 { self.back.remove(0); }
+        self.forward.clear();
+    }
+
     pub fn visit(&mut self, target: Route, lib: &Library, push: bool) {
-        if push && target != self.route {
-            self.back.push(self.route);
-            if self.back.len() > 100 { self.back.remove(0); }
-            self.forward.clear();
-        }
+        if push && target != self.route { self.push_history(self.route); }
         if let Route::Folder(i) = target {
             // Reveal the path without opening the selected folder itself.
             let mut node = lib.folders[i].parent;

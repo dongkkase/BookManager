@@ -6,6 +6,8 @@ type Target = Rc<Cell<Option<Bounds<Pixels>>>>;
 #[derive(Default)]
 pub(super) struct Targets {
     pub(super) glow: Target,
+    pub(super) opacity: Target,
+    pattern: Target,
     snow: Target,
     last_swatch: Target,
     reset: Target,
@@ -15,6 +17,7 @@ impl Targets {
     pub(super) fn measure(&self, node: Div, control: Control, index: usize) -> Div {
         let cell = match (control, index) {
             (Control::Accent, 0) => self.snow.clone(),
+            (Control::Background, 1) => self.pattern.clone(),
             (Control::Accent, i) if i + 1 == PICKS.len() => self.last_swatch.clone(),
             (Control::Reset, _) => self.reset.clone(),
             _ => return node,
@@ -33,6 +36,7 @@ impl Desk {
             "keyboard": p.keyboard,
             "hint": self.control_hint(w).is_some(),
             "accentLabel": p.preview_label(Control::Accent),
+            "patternLabel": p.preview_label(Control::Background),
             "toolbar": self.appearance_toolbar(w),
             "settings": p.current,
             "language": interface::LANGUAGES[interface::current()].0,
@@ -59,6 +63,7 @@ impl Desk {
             "english-default" => self.preview_test_language("en", 100),
             "english" => self.preview_test_language("en", 155),
             "japanese" => self.preview_test_language("ja", 155),
+            "korean-small" => self.preview_test_language("ko", 80),
             "korean" => self.preview_test_language("ko", 100),
             "toggle" => self.toggle_appearance(w, cx),
             "midnight" => self.choose_appearance(Control::Mode, 1, w, cx),
@@ -99,15 +104,29 @@ impl Desk {
                 }
                 self.choose_appearance(Control::Radius, 2, w, cx);
             }
-            "switch" | "trigger" | "hover-snow" | "click-snow" | "leave" | "click-reset" => {
+            "switch" | "trigger" | "hover-snow" | "click-snow" | "leave" | "click-reset" |
+            "hover-pattern" | "hover-pattern-gap" | "glow-label" | "opacity-value" => {
                 let targets = &self.appearance.targets;
                 let position = match op {
+                    "glow-label" => {
+                        let track = targets.glow.get().expect("glow track");
+                        point(track.left() - px(36.), track.center().y)
+                    }
+                    "opacity-value" => {
+                        let track = targets.opacity.get().expect("opacity track");
+                        point(track.right() + px(32.), track.center().y)
+                    }
+                    "hover-pattern" => targets.pattern.get().expect("pattern").center(),
+                    "hover-pattern-gap" => {
+                        let pattern = targets.pattern.get().expect("pattern");
+                        point(pattern.left() - px(4.), pattern.center().y)
+                    }
                     "hover-snow" | "click-snow" => targets.snow.get().expect("first color").center(),
                     "click-reset" => targets.reset.get().expect("appearance reset").center(),
                     "leave" => point(px(1.), px(1.)),
                     _ => self.control_center(keyboard::Area::Header, ("toolbar", if op == "switch" { 2usize } else { 1 })),
                 };
-                if matches!(op, "hover-snow" | "leave") {
+                if op.starts_with("hover-") || op == "leave" {
                     return vec![PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() })];
                 }
                 return vec![

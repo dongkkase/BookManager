@@ -40,6 +40,7 @@ impl Desk {
                 .shadow(style::choice_ring(c, false, true)).bg(rgb(c.card)))
             .child(label(format!("{z}%"), 10., 400., c.ink)).child(grow()).child(icon("ToolAngleDown", 12., c.ink));
         let b = button(item, "write-zoom", c, cx, move |s, w, cx| s.pop(menu, w, cx));
+        let b = self.tool_select_input(b, menu, cx);
         div().flex_none().child(style::title_hint(b, "⌘(Mac) 또는 Ctrl 키를 누르고 위로 스크롤하면 확대, 아래로 스크롤하면 축소합니다. 편집: 50~200%, 미리보기: 5~200% 및 창에 맞춤.", c))
     }
 }

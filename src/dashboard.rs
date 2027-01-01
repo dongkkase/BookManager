@@ -497,13 +497,13 @@ impl Desk {
             .child(title).child(text).child(reading.mt(px(19.)));
         hero = hero.child(intro);
         if count > 1 {
-            hero = hero.child(self.pager(0, count, self.hero, false, cx).absolute()
+            hero = hero.child(self.pager(0, count, self.hero, false, w, cx).absolute()
                 .bottom(px(if compact { 12. } else { 15. })).right(px(18.))
                 .bg(rgba(0x0a142fcb)).rounded(px(20.)).px(px(4.)).py(px(2.)));
         }
         hero
     }
-    fn pager(&self, which: usize, n: usize, at: usize, tight: bool, cx: &Context<Self>) -> Div {
+    fn pager(&self, which: usize, n: usize, at: usize, tight: bool, w: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let light = which == 0;
         let height = header_hit();
@@ -514,18 +514,18 @@ impl Desk {
                 s.change_daily(index, backwards, cx);
             }
         };
-        let cell = |key: shell::BarButton, width: f32, active: bool| {
+        let cell = |key: shell::BarButton, width: f32, selected: f32| {
             let t = self.bar_hover.amount(key);
             let (color, bg) = if light {
                 (0xffffff, 0xffffff00 | (36. * t) as u32)
             } else {
-                (if active { c.accent } else { mix(c.muted, c.accent, t) }, (c.soft << 8) | (255. * t) as u32)
+                (mix(c.muted, c.accent, t.max(selected)), (c.soft << 8) | (255. * t) as u32)
             };
             (center().w(px(width)).h(px(height)).flex_none().rounded(px(7.)).bg(rgba(bg)), color)
         };
         let arrow = |id: &'static str, glyph, index, backwards| {
             let key = shell::BarButton::Dashboard(id, which);
-            let (node, color) = cell(key, height, false);
+            let (node, color) = cell(key, height, 0.);
             let arrow = node.child(icon(glyph, if light { 16. } else { 15. }, color));
             self.bar_button(click(arrow, (id, which), cx, move |s, _, cx| change(s, index, backwards, cx)), key, cx)
         };
@@ -533,11 +533,20 @@ impl Desk {
             .gap(px(if light || tight { 0. } else { 4. }))
             .child(arrow("prev", "ChevronLeft", (at + n - 1) % n, true));
         let mut dots = row();
+        let reduced = cx.global::<settings::Motion>().reduced(cx);
         for i in 0..n {
             let id = ("page-dot", which * 100 + i);
             let key = shell::BarButton::Dashboard(id.0, id.1);
-            let width = if tight { 12. } else if at == i { 24. } else { 15. };
-            let (node, color) = cell(key, width, at == i);
+            // The mark changes immediately. Only its button changes width and color over time.
+            let selected = w.with_global_id(id.into(), |id, w| {
+                w.with_element_state(id, |last: Option<style::SelectionHighlight>, w| {
+                    let mut highlight = last.unwrap_or_default();
+                    highlight.update(i == at, reduced, w);
+                    (highlight.amount, highlight)
+                })
+            });
+            let width = if tight { 12. } else { 15. + 9. * selected };
+            let (node, color) = cell(key, width, selected);
             let node = node.child(dot(6., color).flex_none()
                 .when(at == i, |d| d.w(px(17.))).when(at != i, |d| d.opacity(0.5)));
             let button = self.bar_button(click(node, id, cx, move |s, _, cx| change(s, i, i < at, cx)), key, cx);
@@ -630,7 +639,7 @@ impl Desk {
             .child(info).child(center().w(px(artwork)).flex_none().child(pic)));
         let mut controls = center().relative().w_full().h(px(header_hit() - 6.)).flex_none();
         if n > 1 {
-            controls = controls.child(self.pager(1, n, self.suggestion, tight, cx));
+            controls = controls.child(self.pager(1, n, self.suggestion, tight, w, cx));
             if !reduced {
                 let key = shell::BarButton::Dashboard("play", 0);
                 let t = self.bar_hover.amount(key);

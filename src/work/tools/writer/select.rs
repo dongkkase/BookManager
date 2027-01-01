@@ -144,6 +144,7 @@ impl Desk {
     }
 
     fn toggle_writer_select(&mut self, k: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.keys.select_search = Default::default();
         let form = self.studio_mut();
         form.selects.controls[k].focus(w, cx);
         if form.selects.current().is_some_and(|(id, _)| id == k) {
@@ -183,6 +184,12 @@ impl Desk {
                 }
             } else if matches!(key, "enter" | "space" | "up" | "down" | "f4") {
                 if !e.is_held { self.toggle_writer_select(k, w, cx); }
+            } else if let Some(prefix) = self.keys.select_search.typed(e, w, cx) {
+                let form = self.studio();
+                let count = if k == 1 && form.dialog == Dialog::Plain && form.import.multiple() { 1 } else { form.option_count(k) };
+                if let Some(i) = prefix.find(count, Some(form.option_index(k, cx)), |i| form.option_text(k, i)) {
+                    self.choose_writer_option(k, i, w, cx);
+                }
             } else { return false; }
             return true;
         }

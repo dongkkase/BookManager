@@ -194,7 +194,6 @@ impl Desk {
         if let Some(photo) = &edit.photo_edit {
             card = card.children(edit.arrival.flying_picture(&photo.image, photo.asset.dimensions()));
         }
-        if let Some(slot) = edit.source_picker { card = card.child(self.author_sources(edit, slot, pad, height, cx)); }
         card
     }
 

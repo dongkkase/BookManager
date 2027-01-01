@@ -39,6 +39,10 @@ fn hit(r:Area,(x,y):(f32,f32),tol:(f32,f32))->Option<Mode> {
 }
 
 impl Editor {
+    pub(super) fn slider_pressed(&self, i: usize) -> bool {
+        self.pointer.as_ref().is_some_and(|drag| matches!(drag.mode, Mode::Slider(slot, ..) if slot == i))
+    }
+
     fn begin(&mut self,bounds:Bounds<Pixels>,point:Point<Pixels>,slider:Option<(usize,i16,i16)>) {
         if self.editing {return;}
         let start = relative(point, bounds);
@@ -152,6 +156,7 @@ impl Desk {
             v.commit_active(w, cx);
             self.focus.focus(w,cx);
             v.nav.focus = slider.map(|(i, _, _)| Control::Slider(i));
+            v.nav.after_field = None;
             v.nav.ring = false;
             v.begin(bounds,pos,slider);
             cx.stop_propagation();
@@ -192,6 +197,12 @@ impl Desk {
         let area = v.stage.get().expect("preview geometry");
         let at = |x: f32, y: f32| area.origin + point(area.size.width * x, area.size.height * y);
         let (start, end) = match mode {
+            "strength" => {
+                let track = v.nav.stops.borrow().iter().find(|(key, _)| *key == Control::Slider(7))
+                    .and_then(|(_, bounds)| bounds.get()).expect("mask strength");
+                let x = point(track.left() + track.size.width * 0.25, track.center().y);
+                (x, x)
+            }
             "crop" => (at(0.1, 0.25), at(0.9, 0.75)),
             "mask" => (at(0.25, 0.20), at(0.75, 0.8)),
             "move" => (at(0.5, 0.5), at(0.6, 0.6)),

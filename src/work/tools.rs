@@ -61,6 +61,9 @@ impl Tool {
     pub(super) fn accepts_files(self)->bool {self!=Self::Home}
 }
 
+const COVER_ADD_BUTTONS: [&str; 3] = ["취소", "기존 목록에 추가", "기존 목록 전체 비우고 추가"];
+const COVER_ADD_MESSAGE: &str = "표지 작업 목록에 기존 파일이 있습니다. 폴더 탭에서 선택한 파일을 어떻게 추가할까요?";
+
 struct Launch {
     tool:Tool,
     paths:Vec<PathBuf>,
@@ -71,6 +74,7 @@ struct Launch {
 pub(super) struct Bench {
     pub(super) current:Tool,
     queue:VecDeque<Launch>,
+    choosing_covers: bool,
     receive:Option<(Batch,Option<PathBuf>)>,
     height:f32,
     welcome: ScrollHandle,
@@ -85,7 +89,7 @@ pub(super) struct Bench {
 
 impl Bench {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        Self{current:Tool::Home,queue:VecDeque::new(),receive:None,height:0.,welcome:ScrollHandle::new(),
+        Self{current:Tool::Home,queue:VecDeque::new(),receive:None,choosing_covers:false,height:0.,welcome:ScrollHandle::new(),
             file_actions: std::array::from_fn(|_| cx.focus_handle()),
             covers:covers::Editor::new(cx),optimizer:optimizer::Optimizer::new(cx),tags:tags::Editor::new(cx),epub:epub::Editor::new(cx),cleaner:cleaner::Editor::new(cx),
             writer:Box::new(writer::Editor::new(cx))}
@@ -126,8 +130,8 @@ impl Desk {
     pub(super) fn tool_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         self.optimizer_tick(w, cx);
         self.cbz_tick(w, cx);
-        if self.menu!=Menu::ToolReceive {self.work.tools.receive=None;self.work.tools.optimizer.offer=None;self.work.tools.epub.offer=None;}
-        if !self.work_busy() && !self.pending && !self.saving_catalog && !self.find.index.busy()
+        if self.menu!=Menu::ToolReceive {self.work.tools.receive=None;}
+        if !self.work.tools.choosing_covers && !self.work_busy() && !self.pending && !self.saving_catalog && !self.find.index.busy()
             && self.menu==Menu::None && let Some(launch)=self.work.tools.queue.pop_front() {
             self.launch_tool(launch,w,cx);
         }
@@ -172,19 +176,17 @@ impl Desk {
     }
 
     pub(crate) fn tool_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let names=self.work.tools.current==Tool::Names;
-        let epub=self.work.tools.current==Tool::Epub;
-        let n=if epub {self.work.tools.epub.count()} else if names {self.work.tools.optimizer.paths.len()} else {self.work.queues[SLOT].files.len()};
-        let cancel=button(outline(c).child(label("취소",13.,590.,c.muted)),"tool-cancel",c,cx,Self::dismiss_tool_menu);
-        let body=col().w_full().gap(px(12.)).p(px(10.));
         if menu==Menu::ToolReceive {
-            let next=if epub {self.work.tools.epub.offer.as_ref().map_or(0,Vec::len)} else if names {self.work.tools.optimizer.offer.as_ref().map_or(0,Vec::len)} else {self.work.tools.receive.as_ref().map_or(0,|v|v.0.items.len())};
-            return body.child(label(crate::interface::translated!("대상 {}개를 기존 목록에 추가할까요?",number(next)),14.,640.,c.ink))
-                .child(line(crate::interface::translated!("현재 {}개 · 목록을 비워도 원본 파일은 유지됩니다.",number(n)),12.,510.,c.muted))
-                .child(row().w_full().gap(px(8.)).mt(px(10.)).child(grow()).child(cancel)
-                    .child(button(outline(c).child(label("전체 비우고 추가",12.5,600.,c.ink)),"tool-replace",c,cx,|s,w,cx|s.receive_choice(true,w,cx)))
-                    .child(button(chip("Plus","추가",c),"tool-append",c,cx,|s,w,cx|s.receive_choice(false,w,cx))));
+            let c = self.c;
+            let [cancel, append, replace] = COVER_ADD_BUTTONS;
+            let action = |title, ink| outline(c).min_h(px(36.)).child(label(title, 12., 600., ink));
+            return col().gap(px(20.)).p(px(10.))
+                .child(label(COVER_ADD_MESSAGE, 13., 450., c.ink).whitespace_normal().line_height(px(interface::size(20.))))
+                .child(row().justify_end().gap(px(8.)).flex_wrap()
+                    .child(button(action(append, c.button).bg(rgb(c.accent)).border_color(rgb(c.accent)),
+                        "tool-append", c, cx, |s, w, cx| s.receive_choice(false, w, cx)))
+                    .child(button(action(replace, c.ink), "tool-replace", c, cx, |s, w, cx| s.receive_choice(true, w, cx)))
+                    .child(button(action(cancel, c.ink), "tool-cancel", c, cx, Self::dismiss_tool_menu)));
         }
         self.cover_tool_dialog(menu,cx)
     }

@@ -103,7 +103,7 @@ impl Desk {
         let mut books = self.notebook.catalog.indices[..end].iter().map(|&ix| self.lib.notes[ix].0).collect::<HashSet<_>>();
         if self.menu == Menu::NoteFilter(Kind::Book) {
             let query = self.notebook.book_query.read(cx).content.clone();
-            books.extend(self.notebook.matching_books(&self.lib, &query).into_iter()
+            books.extend(self.notebook.matching_books(&self.lib, &query).iter()
                 .take(self.notebook.more_books).map(|b| b.0));
         }
         for id in books { self.request_cover(id, w, cx); }
@@ -157,9 +157,10 @@ impl Desk {
             let name = if n.filter.by_book { self.lib.books[*id].title.clone() } else { date_label(note.time()) };
             let total = note_text(12., 450., c.muted).shape(&count_label(group.len()), w);
             let room = (px(width - 2. * pad - 8.) - total.width).max(px(1.));
-            let name = note_text(14., 630., mix(c.ink, c.muted, 0.41)).truncate(&name, room, w);
+            let title = note_text(14., 630., mix(c.ink, c.muted, 0.41)).truncate(&name, room, w);
+            let title = shaped_caption(title, leading(interface::size(14.), 1.22)).id(("note-group-title", group.start));
             let header = row().w_full().flex_none().mt(px(20.)).mb(px(9.)).gap(px(8.))
-                .child(shaped_caption(name, leading(interface::size(14.), 1.22)))
+                .child(title_hint(title, name, c))
                 .child(shaped_caption(total, leading(interface::size(12.), 1.22)));
             page = page.child(header);
             for (i, &ix) in results[group.start..group.end.min(end)].iter().enumerate() {
@@ -188,6 +189,7 @@ impl Desk {
     }
 
     pub(super) fn reset_note_filters(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.notebook.filter == Filter::default() && self.notebook.search.read(cx).content.is_empty() { return; }
         self.notebook.filter = Filter::default();
         self.notebook.search.update(cx, |field,cx| field.reset(w,cx));
         self.notebook.change();

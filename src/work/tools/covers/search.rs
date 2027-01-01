@@ -85,9 +85,11 @@ impl Results {
         if batch.received == 0 && !batch.errors.is_empty() {
             return Self::failure("표지 검색에 실패했습니다. 다시 시도하세요.");
         }
-        let mut seen=HashSet::new();
-        let entries=batch.items.into_iter().filter(|v|v.covers.first().is_some_and(|url|seen.insert(url.clone())) || v.covers.is_empty() && v.needs_detail())
-            .map(|hit|Entry::Catalog(Box::new(hit))).collect();
+        // The provider service already removes duplicate books by source and ID.
+        // Different results can share one thumbnail.
+        let entries = batch.items.into_iter()
+            .filter(|hit| !hit.covers.is_empty() || hit.needs_detail())
+            .map(|hit| Entry::Catalog(Box::new(hit))).collect();
         let warning = if batch.errors.is_empty() { String::new() } else {
             let names = batch.errors.iter().map(|(source, _)| source.name()).collect::<Vec<_>>().join(", ");
             interface::translated!("{} 검색 실패. 다른 출처의 결과는 선택할 수 있습니다.", names)
@@ -128,6 +130,18 @@ impl Search {
     }
 
     pub(super) fn working(&self)->bool {self.busy || !self.loading.is_empty()}
+
+    pub(super) fn pending_other_query(&self, input: &str) -> bool {
+        self.busy && input.trim() != self.query && web::query(input).as_deref() != Some(self.query.as_str())
+    }
+
+    pub(super) fn suspend(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
+        if self.busy { return self.reset(w, cx); }
+        self.stop.store(true, Ordering::Release);
+        self.stop = Default::default();
+        self.loading.clear();
+        self.last = None;
+    }
 }
 
 impl Editor {
@@ -136,12 +150,7 @@ impl Editor {
         if catalog {self.transfer.zone=None;}
         // Keep the last completed page and its small visible strip on each tab.
         // An unfinished request may not populate the other tab after the swap.
-        let v=&mut self.search;
-        if v.busy {v.reset(w,cx);}
-        v.stop.store(true,Ordering::Release);
-        v.stop=Default::default();
-        v.loading.clear();
-        v.last=None;
+        self.search.suspend(w, cx);
         std::mem::swap(&mut self.search,&mut self.hidden_search);
         self.search.catalog=catalog;
         let term=web::query(&self.picker.read(cx).content);
@@ -152,8 +161,11 @@ impl Editor {
         self.current.as_ref().map_or(Media::Book,|b|Media::of(&b.path))
     }
 
-    pub(super) fn source(&self)->Provider {
-        self.prefs.selected.filter(|p|self.prefs.policy.targets(self.media(),*p).is_ok()).unwrap_or(Provider::Unified)
+    pub(super) fn source(&self) -> Provider {
+        // API keys are checked at search time. Falling back to a different
+        // service when a key is missing would send the query to other sites.
+        self.prefs.selected.filter(|p| p.allows(self.media()) && !self.prefs.policy.disabled.contains(p))
+            .unwrap_or(Provider::Unified)
     }
 }
 
@@ -186,8 +198,18 @@ impl Desk {
         }
     }
 
+    pub(super) fn turn_art_page(&mut self, page: usize, w: &mut Window, cx: &mut Context<Self>) {
+        // Paging belongs to the displayed results even if a new query has been typed.
+        let editor = &self.work.tools.covers;
+        let term = &editor.search.query;
+        if editor.search.catalog && editor.picker.read(cx).content.as_ref() != term {
+            editor.picker.update(cx, |input, cx| input.set(term, w, cx));
+        }
+        self.begin_art_search(page, w, cx);
+    }
+
     pub(super) fn begin_art_search(&mut self,page:usize,w:&mut Window,cx:&mut Context<Self>) {
-        if self.automated || self.work_busy() || self.menu!=Menu::None {return;}
+        if self.work_busy() || self.menu != Menu::None { return; }
         let editor=&mut self.work.tools.covers;
         if editor.current.is_none() || editor.archive || editor.report.is_some() {return;}
         let Some(term)=web::query(&editor.picker.read(cx).content) else {
@@ -202,12 +224,17 @@ impl Desk {
         editor.sources.set_offset(Point::default());
         state.query=term.clone();
         state.page=page;
-        state.busy=true;
-        let (catalog,engine)=(state.catalog,state.engine);
+        let (catalog, engine) = (state.catalog, state.engine);
+        if self.automated {
+            #[cfg(feature = "visual-checks")]
+            { editor.search_count += 1; }
+            cx.notify();
+            return;
+        }
+        state.busy = true;
         let link=self.lib.shared.clone();
         let guard=state.stop.clone();
         let stop=guard.clone();
-        self.focus.focus(w,cx);
         let language=crate::interface::current();
         let worker=cx.background_spawn(async move {
             let lookup=||->Result<Results>{
@@ -236,10 +263,16 @@ impl Desk {
                 })),
             }
         });
-        cx.spawn(async move |view,cx|{
-            let response=worker.await;
-            let _=view.update(cx,|s,cx|{
-                if guard.load(Ordering::Acquire) {return;}
+        cx.spawn_in(w, async move |view, cx| {
+            let response = worker.await;
+            let _ = view.update_in(cx, |s, w, cx| {
+                if guard.load(Ordering::Acquire) { return; }
+                let editor = &mut s.work.tools.covers;
+                if editor.search.pending_other_query(&editor.picker.read(cx).content) {
+                    editor.search.reset(w, cx);
+                    cx.notify();
+                    return;
+                }
                 if catalog && !response.warning.is_empty() {
                     s.message(response.warning.clone(), cx);
                 }
@@ -340,16 +373,32 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
+    fn pending_results_only_match_the_current_normalized_title() {
+        use unicode_normalization::UnicodeNormalization;
+
+        let mut state = Search::default();
+        state.busy = true;
+        state.query = "여름".into();
+        assert!(!state.pending_other_query(" 여름 "));
+        assert!(!state.pending_other_query(&"여름".nfd().collect::<String>()));
+        assert!(state.pending_other_query("여름 2"));
+        assert!(state.pending_other_query(""));
+    }
+
+    #[::core::prelude::v1::test]
     fn mixed_providers_keep_distinct_covers_and_failed_source_names() {
-        let mut hit=api::Hit::new(Provider::Ridi,"봄");
+        let mut hit = api::Hit::new(Provider::Ridi, "봄");
+        hit.id = "1".into();
         hit.covers.push("https://test.invalid/a".into());
-        let mut other=hit.clone();
-        other.covers[0].push('2');
-        let items=vec![hit.clone(),hit,other,api::Hit::new(Provider::Google,"이미지 없음")];
+        let mut edition = hit.clone();
+        edition.id = "2".into();
+        let mut other = hit.clone();
+        other.provider = Provider::OpenLibrary;
+        let items = vec![hit, edition, other, api::Hit::new(Provider::Google, "이미지 없음")];
         let errors = vec![(Provider::Kmas, "private".into()), (Provider::Munpia, "private".into())];
-        let result = Results::catalog(api::Batch { items, received: 1, errors, next: true });
+        let result = Results::catalog(api::Batch { items, received: 2, errors, next: true });
         assert!(result.next && !result.failed);
-        assert_eq!(result.entries.len(),2);
+        assert_eq!(result.entries.len(), 3);
         assert!(result.warning.contains("한국웹툰, 문피아"));
         assert!(!result.warning.contains("private"));
     }

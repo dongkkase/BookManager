@@ -32,7 +32,7 @@ pub(super) struct Transfer {
     external:bool,
     cover_images: Option<bool>,
     draft:Option<DraftDrop>,
-    keyboard_drop:Option<ExternalPaths>,
+    external_paths: Option<ExternalPaths>,
     hovering:Option<Tab>,
     epoch:u64,
     deadline:Option<Instant>,
@@ -106,7 +106,7 @@ impl Transfer {
         self.external=false;
         self.cover_images = None;
         self.draft=None;
-        self.keyboard_drop=None;
+        self.external_paths = None;
         self.hovering=None;
         self.deadline=None;
         self.epoch=self.epoch.wrapping_add(1);
@@ -236,13 +236,31 @@ impl Desk {
         cx.notify();
     }
 
-    pub fn external_moved(&mut self,e:&DragMoveEvent<ExternalPaths>,w:&mut Window,cx:&mut Context<Self>) {
-        // GPUI converts OS drops to mouse inputs after checking input modality.
-        // After a key, even an in-window release can route to on_mouse_up_out.
-        let tr=&mut self.work.transfer;
-        if w.last_input_was_keyboard() && tr.keyboard_drop.as_ref().is_none_or(|old|old.paths()!=e.drag(cx).paths()) {
-            tr.keyboard_drop=Some(e.drag(cx).clone());
-        }
+    pub(crate) fn file_drop_events(&self, root: Stateful<Div>, cx: &Context<Self>) -> Stateful<Div> {
+        // Drop sessions can change before the next frame. Clear the cached
+        // paths even when a pinned row hides the root from on_file_drop_exit.
+        let end = cx.listener(|s, _: &FileDropEvent, _, cx| {
+            if s.work.transfer.external_paths.is_some() {
+                s.work.transfer.reset();
+                cx.notify();
+            }
+        });
+        root.on_drag_move::<ExternalPaths>(cx.listener(Self::external_moved))
+            .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx| s.external_drop(paths.paths(), w, cx)))
+            .child(canvas(|_, _, _| (), move |_, _, w, _| {
+                w.on_mouse_event(move |e, phase, w, cx| {
+                    if phase == DispatchPhase::Capture && matches!(e, FileDropEvent::Exited | FileDropEvent::Ended) {
+                        end(e, w, cx);
+                    }
+                });
+            }).absolute().size_0())
+    }
+
+    fn external_moved(&mut self,e:&DragMoveEvent<ExternalPaths>,w:&mut Window,cx:&mut Context<Self>) {
+        // A sticky table cell can occlude the root hitbox, just like keyboard
+        // input can suppress its hover. GPUI then skips the root on_drop and
+        // routes an in-window file release to on_mouse_up_out instead.
+        self.work.transfer.external_paths.get_or_insert_with(|| e.drag(cx).clone());
         if self.menu!=Menu::None || self.transfer_locked() {return;}
         let tr=&mut self.work.transfer;
         tr.point=e.event.position;
@@ -272,13 +290,17 @@ impl Desk {
         }
         let p=e.position;
         let viewport=w.viewport_size();
-        if w.last_input_was_keyboard() && cx.has_active_drag()
-            && p.x>=px(0.) && p.y>=self.titlebar && p.x<viewport.width && p.y<viewport.height
-            && let Some(paths)=self.work.transfer.keyboard_drop.take()
+        let inside = p.x>=px(0.) && p.y>=self.titlebar && p.x<viewport.width && p.y<viewport.height;
+        if inside && cx.has_active_drag()
+            && let Some(paths) = self.work.transfer.external_paths.take()
         {
             cx.stop_active_drag(w);
             cx.stop_propagation();
             self.external_drop(paths.paths(),w,cx);
+            return;
+        }
+        if inside && self.work.transfer.selection.is_some() && self.end_lift(e,w,cx) {
+            cx.stop_propagation();
             return;
         }
         if matches!(self.drag, Some(Drag::AppearanceSlider(..))) { self.flush_appearance(w, cx); }
@@ -445,7 +467,7 @@ impl Desk {
     pub fn transfer_layer(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         if self.menu!=Menu::MetadataScope {self.work.incoming=None;}
         let tr=&mut self.work.transfer;
-        if (tr.external || tr.keyboard_drop.is_some() || tr.draft.is_some()) && !cx.has_active_drag() {tr.reset();}
+        if (tr.external_paths.is_some() || tr.draft.is_some()) && !cx.has_active_drag() {tr.reset();}
         if tr.selection.is_none() && let Some(mut visual) = tr.visual.take() {
             visual.release(w, cx);
         }
@@ -460,7 +482,11 @@ impl Desk {
         }
         let selection = tr.selection.as_ref()?;
         let visual = tr.visual.get_or_insert_with(Default::default);
-        Some(visual.render(selection, tr.card, self.c, [self.width, self.height], w, cx))
+        // Follow a shelf drag across pinned rows that hide the window's hover hitbox.
+        Some(visual.render(selection, tr.card, self.c, [self.width, self.height], w, cx)
+            .on_mouse_move(cx.listener(|s, e, w, cx| {
+                if s.pointer_motion(e, w, cx) { cx.stop_propagation(); }
+            })))
     }
 
     pub(super) fn area_point(&self)->Point<Pixels> {self.work.transfer.point}

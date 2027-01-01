@@ -4,7 +4,7 @@ use super::filters::Form;
 impl Desk {
     pub(crate) fn metadata_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let d=&mut self.work.metadata.explorer;
-        if d.saving || d.session.as_ref().is_some_and(|v|v.assist.busy) {return;}
+        if d.saving || d.session.as_ref().is_some_and(|v|v.assist.running.is_some()) {return;}
         d.back=self.menu==Menu::MetaSearch || d.session.is_some();
         if d.session.is_none() { self.work.metadata.lookup.cancel(); }
         d.form=None;
@@ -26,15 +26,14 @@ impl Desk {
         }
     }
 
-    pub(in crate::work::metadata) fn metadata_source_choices(&mut self) -> Option<(Vec<String>, usize)> {
+    pub(in crate::work::metadata) fn metadata_source_choices(&self) -> Option<(Vec<String>, usize)> {
         let media = self.metadata_active().map_or(Media::Comic, Source::media);
         let d = &self.work.metadata.explorer;
-        if d.loading || d.saving || d.session.as_ref().is_some_and(|v| v.assist.busy) { return None; }
+        if d.loading || d.saving || d.session.as_ref().is_some_and(|v| v.assist.running.is_some()) { return None; }
         let current = d.session.as_ref().map_or_else(|| self.provider_source(media), |v| v.choice);
         let providers = d.policy.list(media);
         let selected = providers.iter().position(|&p| p == current).unwrap_or(0);
         let labels = providers.iter().map(|p| interface::tr(p.display_name()).to_owned()).collect();
-        if d.session.is_none() { self.work.metadata.lookup.cancel(); }
         Some((labels, selected))
     }
 
@@ -110,7 +109,10 @@ impl Desk {
         let Some(form)=&mut d.form else {return;};
         if form.confirm { return; }
         if !form.finish_entries(true, w, cx) { return; }
-        let next = form.policy.clone();
+        form.save_error.clear();
+        // A cache refresh can change the selected provider while this draft stays open.
+        let mut next = d.policy.clone();
+        next.filters.clone_from(&form.policy.filters);
         self.save_policy(next, Default::default(), true, w, cx);
     }
 
@@ -150,7 +152,15 @@ impl Desk {
                         d.policy=policy;
                         if invalidate {api::clear();}
                         if close {s.discovery_back(true,w,cx);}
-                        else if let Some(page) = page && s.menu == Menu::MetaSearch { s.discover(page,false,w,cx); }
+                        if let Some(page) = page && matches!(s.menu, Menu::MetaSearch | Menu::MetaFilters)
+                            && s.work.metadata.explorer.session.is_some() {
+                            s.discover(page, false, w, cx);
+                        }
+                    }
+                    Err(e) if close && d.form.is_some() => {
+                        if let Some(form) = &mut d.form {
+                            form.save_error = interface::translated!("설정 저장 실패: {}", interface::tr(&e.to_string()));
+                        }
                     }
                     Err(e)=>s.message(crate::interface::translated!("검색 설정을 저장하지 못했습니다. {}", crate::interface::tr(&e.to_string())),cx),
                 }

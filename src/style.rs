@@ -11,7 +11,7 @@ pub(crate) use lettering::{Lettering, leading, shaped_caption, shaped_height, sh
 pub(crate) mod scroll;
 pub(crate) use scroll::SmoothScroll;
 mod select;
-pub(crate) use select::SelectPopup;
+pub(crate) use select::{SelectEffects, SelectPopup, SelectSearch};
 mod selection;
 pub(crate) use selection::{Paragraph,Passage,Passages};
 mod transition;

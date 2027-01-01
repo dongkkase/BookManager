@@ -45,26 +45,30 @@ impl Shared {
     pub(crate) fn publish(&self,root:&Path,batch:Batch,progress:&Progress,
         extra:impl FnOnce(&Transaction)->Result<()>)->Result<Remap> {
         ensure!(!progress.stopped(),"작업 중단");
-        let mut settings=self.settings()?;
-        let mut connection=Database::open(self,root)?;
+        let mut settings = self.settings().context("저장 전 서재 설정 확인 실패")?;
+        let mut connection = Database::open(self, root).context("저장 전 서재 DB 열기 실패")?;
         for draft in ["deletions.pending.json","changes.pending.json"] {
-            ensure!(!root.join(draft).try_exists()?,"완료되지 않은 경로 작업을 먼저 확인하세요.");
+            let pending = root.join(draft);
+            ensure!(!pending.try_exists()?, "완료되지 않은 경로 작업을 먼저 확인하세요.\n{}", pending.display());
         }
         batch.check(&[root,&self.0.source,&self.0.backup])?;
         let plan=batch.plan();
         let mut map=Remap::build(&plan.rows);
         let registered=roots(&settings.value)?;
-        let tx=connection.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = connection.db.transaction_with_behavior(TransactionBehavior::Immediate)
+            .context("서재 DB 쓰기 준비 실패")?;
         if !plan.rows.is_empty() {
             remap_settings(&mut settings.value,&map)?;
-            columns(&tx,&connection.columns,&plan,&map,&registered,progress)?;
+            columns(&tx, &connection.columns, &plan, &map, &registered, progress)
+                .context("서재에서 원본 파일의 경로와 읽기 기록 변경 실패")?;
         }
         self.verify_paths()?;
         map.cleanup_warning=batch.publish(root,progress,|books|{
-            record(&tx,books,&registered,&plan,connection.columns.contains(&("reader.storage", "book")))?;
+            record(&tx,books,&registered,&plan,connection.columns.contains(&("reader.storage", "book")))
+                .context("서재에 결과 파일 등록 실패")?;
             extra(&tx)?;
             self.verify_paths()?;
-            settings.commit(||Ok(tx.commit()?))
+            settings.commit(|| Ok(tx.commit()?)).context("서재 설정과 DB 변경 사항 저장 실패")
         })?;
         Ok(map)
     }

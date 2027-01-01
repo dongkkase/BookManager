@@ -332,10 +332,15 @@ impl Desk {
         let gap = 10.;
         let action_size = (interface::size(12.) + interface::size(13.)) * 0.5;
         let caption = Lettering::workspace_at_size(action_size, interface::list_weight(650.), c.button);
+        let key = shell::BarButton::Archive("run", usize::from(!organizer));
+        let effect = self.comic_effect(key, ready, cx);
+        let bg = mix(c.accent, c.ink, 0.13 * effect.over);
         let action = center().min_w(px(114.)).h(px(interface::size(28.).max(37.))).px(px(17.)).gap(px(6.))
-            .rounded(c.round(8.)).flex_none().bg(rgb(c.accent))
-            .child(icon("Play", 16., c.button))
-            .child(shaped_caption(caption.shape(queue_label("최적화 실행"), w), leading(action_size, 1.44)));
+            .rounded(c.round(8.)).flex_none().bg(rgb(bg));
+        let text = caption.shape(queue_label("최적화 실행"), w);
+        let title = shaped_caption(text.clone(), leading(action_size, 1.44));
+        let style = comic_button::Face { ink: c.button, bg, split: 36. };
+        let action = effect.face(action, title, None, style, move |_| (text, None));
         // Include inherited letter spacing in the flex measurements. A few
         // extra pixels here wrap the action and shrink both tables.
         let count = |text: String, weight: f32, ink: u32| {
@@ -356,9 +361,7 @@ impl Desk {
                 format!("{} {}", interface::tr("성공 시 출력 파일로 원본을 대체합니다."),
                     interface::tr("중복된 경로는 저장 시 다시 확인합니다.")), c));
         if ready {
-            let key = shell::BarButton::Queue(7);
-            let face = action.bg(rgb(mix(c.accent, c.ink, 0.13 * self.bar_hover.amount(key))));
-            bar = bar.child(self.bar_button(click(face, "archive-run", cx, run), key, cx));
+            bar = bar.child(self.comic_click(action, "archive-run", key, cx, run));
         } else { bar = bar.child(action.opacity(0.5)); }
         bar
     }

@@ -51,7 +51,7 @@ struct Editor {
     original:Profile,
     selected:Option<usize>,
     editing_result:bool,
-    source_picker:Option<usize>,
+    source_picker: Option<SelectPopup<()>>,
     photo_history:VecDeque<search::Report>,
     profile_provider:&'static str,
     photo_provider:&'static str,

@@ -179,6 +179,7 @@ impl Desk {
         let hint = if first { INDENT_HINT }
             else { "선택한 글자에 적용합니다. 기본을 선택하면 글꼴·크기 지정을 해제하고 문단과 책의 서식을 따릅니다." };
         let option = t.toolbar.button(field, ("write-picker", id), c, cx, move |s, w, cx| s.pop(menu, w, cx));
+        let option = self.tool_select_input(option, menu, cx);
         div().flex_none().child(explain(option, hint, c))
     }
 }

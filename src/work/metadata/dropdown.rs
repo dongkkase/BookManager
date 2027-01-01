@@ -102,32 +102,38 @@ impl Desk {
             .is_some_and(|v| v.popup.field == field && !v.popup.motion.closing)
     }
 
+    fn metadata_choices(&self, field: Trigger) -> Option<(Vec<String>, Vec<String>, usize)> {
+        Some(match field {
+            Trigger::Source | Trigger::ResultSource => {
+                let (labels, selected) = self.metadata_source_choices()?;
+                (labels, Vec::new(), selected)
+            }
+            Trigger::FilterType => {
+                let (labels, selected) = self.metadata_type_choices()?;
+                (labels, Vec::new(), selected)
+            }
+            Trigger::Pictures => {
+                let (labels, selected) = self.epub_image_choices(self.metadata_active()?)?;
+                (labels, Vec::new(), selected)
+            }
+            Trigger::Field { key, bulk, .. } => {
+                let file = self.metadata_active()?;
+                let current = get(file.values(bulk), key);
+                let (values, selected) = lookup::fixed_choices(key, current);
+                let labels = values.iter().map(|value| lookup::option_label(key, value).to_owned()).collect();
+                (labels, values, selected)
+            }
+        })
+    }
+
     pub(super) fn open_metadata_dropdown(&mut self, field: Trigger, w: &mut Window, cx: &mut Context<Self>) {
         if self.work_busy() || self.saving_catalog || self.menu != field.parent() { return; }
         let Some((handle, anchor)) = field.target(&self.keys) else { return; };
         self.finish_metadata_input(w, cx);
-        let (labels, values, selected, width) = match field {
-            Trigger::Source | Trigger::ResultSource => {
-                let Some((labels, selected)) = self.metadata_source_choices() else { return; };
-                (labels, Vec::new(), selected, px(self.width))
-            }
-            Trigger::FilterType => {
-                let Some((labels, selected)) = self.metadata_type_choices() else { return; };
-                (labels, Vec::new(), selected, px(self.width))
-            }
-            Trigger::Pictures => {
-                let Some(file) = self.metadata_active() else { return; };
-                let Some((labels, selected)) = self.epub_image_choices(file) else { return; };
-                (labels, Vec::new(), selected, px(520.))
-            }
-            Trigger::Field { key, bulk, .. } => {
-                let Some(file) = self.metadata_active() else { return; };
-                let current = get(file.values(bulk), key);
-                let (values, selected) = lookup::fixed_choices(key, current);
-                let labels = values.iter().map(|value| lookup::option_label(key, value).to_owned()).collect();
-                (labels, values, selected, px(self.width))
-            }
-        };
+        let Some((labels, values, selected)) = self.metadata_choices(field) else { return; };
+        if field == Trigger::Source { self.work.metadata.lookup.cancel(); }
+        self.keys.select_search = Default::default();
+        let width = px(if field == Trigger::Pictures { 520. } else { self.width });
         let popup = style::SelectPopup::document(field, anchor, labels, selected, width, w, cx);
         self.work.metadata.dropdown = Some(Dropdown { popup, selected, values });
         self.menu = field.menu();
@@ -146,26 +152,27 @@ impl Desk {
     fn choose_metadata_dropdown(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = &self.work.metadata.dropdown else { return; };
         if self.menu != menu.popup.field.menu() || menu.popup.motion.closing { return; }
-        if index != menu.selected {
-            match menu.popup.field {
-                Trigger::Pictures if index != 0 => return self.choose_picture(index - 1, w, cx),
-                Trigger::Pictures => {}
-                Trigger::Source | Trigger::ResultSource => {
-                    self.close_metadata_dropdown(cx);
-                    return self.set_metadata_source(index, w, cx);
-                }
-                Trigger::FilterType => self.select_filter_type(api::TYPES[index], w, cx),
-                Trigger::Field { key, bulk, .. } => {
-                    let queue = &mut self.work.queues[2];
-                    if let Some(file) = queue.active.and_then(|i| queue.files.get_mut(i))
-                        && self.work.metadata.bound.as_ref() == Some(&file.path)
-                        && let Some(value) = menu.values.get(index) {
-                        file.values_mut(bulk).insert(key, value.clone());
-                    }
+        let field = menu.popup.field;
+        let changed = index != menu.selected;
+        let value = menu.values.get(index).cloned();
+        self.close_metadata_dropdown(cx);
+        if changed { self.apply_metadata_choice(field, index, value, w, cx); }
+    }
+
+    fn apply_metadata_choice(&mut self, field: Trigger, index: usize, value: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
+        match field {
+            Trigger::Pictures if index != 0 => self.choose_picture(index - 1, w, cx),
+            Trigger::Pictures => {}
+            Trigger::Source | Trigger::ResultSource => self.set_metadata_source(index, w, cx),
+            Trigger::FilterType => self.select_filter_type(api::TYPES[index], w, cx),
+            Trigger::Field { key, bulk, .. } => {
+                let queue = &mut self.work.queues[2];
+                if let Some(file) = queue.active.and_then(|i| queue.files.get_mut(i))
+                    && self.work.metadata.bound.as_ref() == Some(&file.path) && let Some(value) = value {
+                    file.values_mut(bulk).insert(key, value);
                 }
             }
         }
-        self.close_metadata_dropdown(cx);
     }
 
     pub(crate) fn metadata_dropdown_view(&mut self, w: &Window, cx: &Context<Self>) -> Option<Div> {
@@ -209,6 +216,13 @@ impl Desk {
             }
         } else if self.menu == field.parent() && matches!(key, "up" | "down" | "enter" | "space" | "f4") {
             if !event.is_held { self.open_metadata_dropdown(field, w, cx); }
+        } else if self.menu == field.parent() && !self.work_busy() && !self.saving_catalog
+            && let Some(prefix) = self.keys.select_search.typed(event, w, cx)
+            && let Some((labels, values, selected)) = self.metadata_choices(field) {
+            if let Some(i) = prefix.find(labels.len(), Some(selected), |i| &labels[i]) && i != selected {
+                if field == Trigger::Source { self.work.metadata.lookup.cancel(); }
+                self.apply_metadata_choice(field, i, values.get(i).cloned(), w, cx);
+            }
         } else {
             return;
         }

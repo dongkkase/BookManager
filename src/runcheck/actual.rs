@@ -169,6 +169,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             return;
                         }
                         let author=op.strip_prefix("organize-tool-writer-key-").filter(|s|matches!(*s,
+                            "p" | "%" |
                             "ctrl-shift-f" | "ctrl-b" | "ctrl-i" | "ctrl-u" | "pageup" | "pagedown" |
                             "ctrl-s"|"cmd-s"|"ctrl-alt-w"|"ctrl-alt-shift-w"|"ctrl-alt-u"|"alt-f10"|"enter"|"space"|"down"|"up"|"tab"|"shift-tab"|"right"|"left"|"home"|"end"|"escape"|"alt-0"|"ctrl-alt-v"|
                             "shift-enter"|"ctrl-shift-x"|"ctrl-alt-x"|"ctrl-z"|"ctrl-alt-t"|"ctrl-alt-r"|"ctrl-alt-down"|"ctrl-alt-right"|"ctrl-alt-backspace"|
@@ -176,8 +177,9 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             "ctrl-alt-shift-f"|"ctrl-alt-shift-p"|"ctrl-alt-shift-t"|"ctrl-alt-shift-c"|"ctrl-alt-shift-b"|"ctrl-alt-shift-7"|"ctrl-alt-a"|"ctrl-alt-shift-s"|"ctrl-alt-s"|"ctrl-f"|"ctrl-k"|"cmd-k"|"ctrl-enter"));
                         let service = op.strip_prefix("organize-work-service-key-").filter(|s| matches!(*s,
                             "tab" | "shift-tab" | "up" | "down" | "home" | "end" | "enter" | "escape" | "space" | "pageup" | "pagedown"
-                            | "f4" | "alt-up" | "alt-down" | "shift-space"));
+                            | "f4" | "alt-up" | "alt-down" | "shift-space" | "기"));
                         if author.is_some() || service.is_some() || matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
+                            "organize-key-pageup" | "organize-key-pagedown" |
                             "organize-key-meta-latest"|"organize-key-meta-save"|"organize-key-meta-batch"|"organize-key-meta-down"|"organize-key-meta-up"|"organize-key-meta-select"|"organize-key-meta-cover"|
                             "organize-key-left"|"organize-key-right"|"organize-key-delete"|"organize-key-backspace"|"organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
                             let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", "organize-key-f1"=>"f1","organize-key-f2"=>"f2","organize-key-f3"=>"f3",
@@ -187,6 +189,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                                 "organize-key-delete"=>"delete","organize-key-backspace"=>"backspace",
                                 "organize-key-rename"=>"shift-r","organize-key-undo"=>if cfg!(target_os="macos") {"cmd-z"} else {"ctrl-z"},
                                 "organize-key-left"=>"left","organize-key-right"=>"right",
+                                "organize-key-pageup" => "pageup", "organize-key-pagedown" => "pagedown",
                                 "organize-key-escape"=>"escape","organize-key-space"=>"space",_=>"enter" };
                             let desk = cx.entity();
                             let stroke=Keystroke::parse_with_os(author.or(service).unwrap_or(key),if cfg!(target_os="macos") {OperatingSystem::Mac} else {OperatingSystem::Windows}).unwrap();
@@ -444,7 +447,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(feature="visual-checks")]
             let controls = (stage.starts_with("organize-keys-") || stage.starts_with("organize-tool-writer-key-")
                 || matches!(stage.as_str(), "organize-tool-writer-remove" | "organize-tool-writer-merge" | "organize-tool-writer-remove-chapter")
-                || entering_dialog).then(|| s.control_probe(w, cx));
+                || stage == "organize-files-move-apply" || entering_dialog).then(|| s.control_probe(w, cx));
             #[cfg(feature = "visual-checks")]
             let controls = controls.map(|mut state| {
                 if stage == "organize-keys-csv-table" { state["csv"] = s.csv_fixture().into(); }
@@ -499,8 +502,13 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             if stage.starts_with("organize-notes") {
                 state["annotationCount"] = s.lib.annotation_count.into();
             }
-            if matches!(stage.as_str(), "organize-enter" | "organize-gap-notice" | "organize-keys-c") {
+            if matches!(stage.as_str(), "organize-enter" | "organize-gap-notice" | "organize-keys-c"
+                | "organize-files-move-apply" | "organize-key-undo") {
                 state["notice"] = json!(s.status);
+            }
+            if matches!(stage.as_str(), "organize-files-move-apply" | "organize-keys-bar-nav-back")
+                && let Route::Folder(id) = s.browser.route {
+                state["folderName"] = json!(s.lib.folders[id].path.file_name().and_then(|v| v.to_str()));
             }
             if stage == "organize-gap-notice" {
                 state["libraryCheck"] = json!(s.lib.gaps.as_ref().map(|gaps| gaps.len()));

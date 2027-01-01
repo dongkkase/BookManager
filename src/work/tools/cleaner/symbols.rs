@@ -265,6 +265,7 @@ impl Desk {
     }
 
     fn toggle_symbol_menu(&mut self, field: Filter, w: &mut Window, cx: &mut Context<Self>) {
+        self.keys.select_search = Default::default();
         let p = &mut self.txt_mut().symbols;
         let (button, anchor, selected) = p.selector(field);
         button.focus(w, cx);
@@ -285,8 +286,12 @@ impl Desk {
     }
 
     fn select_symbol_group(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.txt().symbols.active_menu().map(|m| m.field) else { return; };
+        self.apply_symbol_group(field, index, w, cx);
+    }
+
+    fn apply_symbol_group(&mut self, field: Filter, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let p = &mut self.txt_mut().symbols;
-        let Some(field) = p.active_menu().map(|m| m.field) else { return; };
         let (button, _, selected) = p.selector(field);
         button.focus(w, cx);
         p.close_menu();
@@ -386,9 +391,18 @@ impl Desk {
                 self.close_txt_dialog(w, cx);
             }
         } else if p.category_button.is_focused(w) || p.chapter.tone_button.is_focused(w) {
-            if mods.control || mods.platform || !matches!(key, "enter" | "space" | "up" | "down" | "f4") { return true; }
+            if mods.control || mods.platform { return true; }
             let field = if p.category_button.is_focused(w) { Filter::Category } else { Filter::Tone };
-            self.toggle_symbol_menu(field, w, cx);
+            if matches!(key, "enter" | "space" | "up" | "down" | "f4") {
+                self.toggle_symbol_menu(field, w, cx);
+            } else {
+                let groups = match field { Filter::Category => p.groups(), Filter::Tone => chapter::TONES };
+                let selected = p.selector(field).2;
+                if let Some(prefix) = self.keys.select_search.typed(e, w, cx)
+                    && let Some(i) = prefix.find(groups.len(), Some(selected), |i| Picker::group_label(groups[i].1)) {
+                    self.apply_symbol_group(field, i, w, cx);
+                }
+            }
         } else if p.grid.is_focused(w) {
             let step = self.symbol_columns();
             let current = p.selected;

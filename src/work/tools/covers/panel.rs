@@ -240,6 +240,10 @@ impl Desk {
                 else { (interface::translated!("표지 선택 필요 {}개", number(t.missing)), c.gold) };
             let status = line(text, 11., 620., color).bg(rgb(mix(c.card, color, 0.11))).rounded(px(6.)).px(px(8.)).py(px(4.));
             let hint = if t.by_group { "같은 폴더에서 체크한 파일에 적용" } else { "체크한 파일마다 지정한 표지 적용" };
+            let status = status.id("art-readiness");
+            let status = if t.policy().backup {
+                style::title_hint(status, "백업은 원본 파일 옆 bak 폴더에 보관합니다.", c)
+            } else { status };
             footer = footer.child(label(meter, 12., 570., c.ink)).child(status)
                 .child(row().flex_1().gap(px(6.)).overflow_hidden()
                     .child(icon(if t.by_group { "Folder" } else { "File" }, 15., c.muted))

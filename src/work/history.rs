@@ -106,13 +106,14 @@ pub struct Record {
     pub optimize:bool,
     pub paths:Vec<PathBuf>,
     pub skipped:bool,
+    pub failed:bool,
     before:Snapshot,
     fields:Option<metadata::Changes>,
 }
 
 impl Record {
     pub fn start(operation:&'static str,source:&Path,paths:Vec<PathBuf>,opts:&Options,p:&Progress,excluded:&BTreeSet<usize>)->Self {
-        Self {operation,opts:opts.clone(),strip:opts.strip,optimize:opts.optimize,paths,skipped:false,fields:None,
+        Self {operation,opts:opts.clone(),strip:opts.strip,optimize:opts.optimize,paths,skipped:false,failed:false,fields:None,
             before:Snapshot::read(source,opts.strip,p,excluded)}
     }
 
@@ -179,6 +180,7 @@ impl Record {
     }
 
     fn save(self,ok:bool,p:&Progress)->Result<()> {
+        let ok = ok && !self.failed;
         let status=if !ok {if p.stopped() {"취소"} else {"실패"}} else if self.skipped {"유지"} else {"완료"};
         let outputs=if ok {self.paths.iter().map(|path|Snapshot::read(path,self.strip,p,&BTreeSet::new())).collect::<Vec<_>>()} else {vec![]};
         let text=self.text(status,&outputs);

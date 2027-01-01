@@ -635,6 +635,9 @@ impl D3D11Renderer {
     }
 
     fn blur_backdrop(&self, blur: crate::backdrop::Filter, nested: bool) -> Result<()> {
+        // Path curves and paints stay bound at t2/t3 for the entire frame.
+        // A path batch can follow any blur, including the job button overlay.
+        const BACKDROP_SLOT: u32 = 4;
         let context = &self.devices.as_ref().context("devices missing")?.device_context;
         let resources = self.resources.as_ref().context("resources missing")?;
         let targets = resources.targets.as_ref().context("backdrop targets missing")?;
@@ -659,10 +662,10 @@ impl D3D11Renderer {
                 context.OMSetRenderTargets(Some(slice::from_ref(to)), None);
                 let original = if horizontal || nested { from } else { &targets.layer.input };
                 context.PSSetShaderResources(0, Some(slice::from_ref(from)));
-                context.PSSetShaderResources(2, Some(slice::from_ref(original)));
+                context.PSSetShaderResources(BACKDROP_SLOT, Some(slice::from_ref(original)));
                 context.Draw(4, 0);
                 context.PSSetShaderResources(0, Some(&[None]));
-                context.PSSetShaderResources(2, Some(&[None]));
+                context.PSSetShaderResources(BACKDROP_SLOT, Some(&[None]));
             }
             context.PSSetConstantBuffers(2, Some(&[None]));
             context.ClearDepthStencilView(depth, D3D11_CLEAR_DEPTH.0, 0.0, 0);
@@ -862,6 +865,16 @@ impl D3D11Renderer {
             return Ok(());
         }
         let devices = self.devices.as_ref().context("devices missing")?;
+        #[cfg(feature = "test-support")]
+        {
+            // Check the actual bindings after intervening batches, including
+            // the blur drawn between a job launch and its foreground paths.
+            let mut views = [None, None];
+            // SAFETY: The immediate context is live and both output slots are writable.
+            unsafe { devices.device_context.PSGetShaderResources(2, Some(&mut views)) };
+            assert_eq!(views[0], self.pipelines.path_curves.view);
+            assert_eq!(views[1], self.pipelines.path_paints.view);
+        }
         self.pipelines.path_tile_pipeline.draw_range(
             &devices.device_context,
             self.globals

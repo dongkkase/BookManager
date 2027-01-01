@@ -6,6 +6,24 @@ use anyhow::{Context,Result,ensure};
 use std::{collections::HashSet,fs,path::{Path,PathBuf}};
 use tempfile::TempPath;
 
+// A Windows indexer can briefly deny sharing just after an archive closes.
+// Retry only lock conflicts, with the identity and no-overwrite checks inside each attempt.
+fn retry_locked<T>(mut attempt: impl FnMut() -> Result<T>) -> Result<T> {
+    #[cfg(windows)]
+    for delay in [40, 80, 160, 320, 500] {
+        use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
+        match attempt() {
+            Err(error) if matches!(error.downcast_ref::<std::io::Error>()
+                .and_then(|e| e.raw_os_error()).map(|code| code as u32),
+                Some(ERROR_LOCK_VIOLATION | ERROR_SHARING_VIOLATION)) => {
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
+                }
+            other => return other,
+        }
+    }
+    attempt()
+}
+
 struct Original {
     source:PathBuf,
     stamp:Identity,
@@ -38,7 +56,14 @@ pub struct Batch {
 }
 
 impl Batch {
-    pub(crate) fn create_parent(&mut self,path:&Path)->Result<()> {
+    pub(crate) fn journal(root: &Path) -> Result<PathBuf> {
+        let path = root.join("outputs.pending.json");
+        ensure!(!path.try_exists()? && !path.is_symlink(),
+            "이전 파일 작업의 outputs.pending.json을 먼저 확인하세요.\n{}", path.display());
+        Ok(path)
+    }
+
+    pub(crate) fn create_parent(&mut self,path:&Path)->Result<PathBuf> {
         ensure!(path.is_absolute() && path.to_str().is_some()
             && !path.components().any(|c|c==std::path::Component::ParentDir),"경로를 확인하세요.");
         let mut missing=Vec::new();
@@ -52,13 +77,13 @@ impl Batch {
             fs::create_dir(&folder)?;
             self.dirs.push(folder);
         }
-        check_parent(path)
+        super::engine::verified_parent(path)
     }
 
     pub fn stage(&mut self,source:&Path,stamp:&Identity,dest:&Path,pages:Option<usize>,
         build:impl FnOnce(&Path)->Result<()>)->Result<&Path> {
         ensure!(valid(&label(dest)) && self.names.insert(folded(dest)),"같은 출력 경로나 잘못된 파일명입니다.");
-        self.create_parent(dest)?;
+        let folder = self.create_parent(dest)?;
         check_parent(source)?;
         check(source,stamp)?;
         let stat=source.symlink_metadata()?;
@@ -66,10 +91,10 @@ impl Batch {
         ensure!(source==dest || identity(dest)?.is_none(),"같은 이름의 파일이 이미 있습니다.");
         let suffix=dest.extension().and_then(|s|s.to_str()).context("저장 확장자를 확인하세요.")?;
         let temp=tempfile::Builder::new().prefix(".bm-output-").suffix(&format!(".{suffix}"))
-            .tempfile_in(dest.parent().unwrap()).context("저장 폴더에 임시 파일을 만들 수 없습니다.")?.into_temp_path();
+            .tempfile_in(folder).context("저장 폴더에 임시 파일을 만들 수 없습니다.")?.into_temp_path();
         build(&temp)?;
-        sync_output(&temp,&stat)?;
-        let version=Version::read(&temp)?;
+        retry_locked(|| sync_output(&temp, &stat))?;
+        let version = retry_locked(|| Version::read(&temp))?;
         ensure!(!version.folder && version.size()>0,"빈 파일은 저장하지 않습니다.");
         check(source,stamp)?;
         self.outputs.push(Output{path:dest.to_owned(),pages,page_map:None,temp:Some(temp),version,installed:false});
@@ -91,7 +116,7 @@ impl Batch {
         ensure!(self.sources.insert(folded(source)) && self.names.contains(&folded(first)),
             "입력 파일과 결과 파일의 연결을 확인하세요.");
         ensure!(!source.symlink_metadata()?.permissions().readonly(),"읽기 전용 파일입니다.");
-        let version=Version::read(source)?;
+        let version = retry_locked(|| Version::read(source))?;
         #[cfg(unix)]
         let lock={
             use std::os::unix::fs::MetadataExt;
@@ -126,11 +151,15 @@ impl Batch {
         Ok(())
     }
 
-    // Workers stage independent files. Only the coordinator may reserve
-    // original files, create backups and publish the merged transaction.
+    // An archive and all of its volumes enter the transaction together.
+    // Only the coordinator may reserve originals and publish the transaction.
     pub(crate) fn join_stages(&mut self,mut part:Batch)->Result<()> {
-        ensure!(part.originals.is_empty() && self.names.is_disjoint(&part.names),"작업에 중복된 경로가 있습니다.");
+        ensure!(self.names.is_disjoint(&part.names) && self.sources.is_disjoint(&part.sources),
+            "작업에 중복된 경로가 있습니다.");
         self.names.extend(part.names.drain());
+        self.sources.extend(part.sources.drain());
+        self.originals.append(&mut part.originals);
+        self.changed.append(&mut part.changed);
         self.outputs.append(&mut part.outputs);
         self.dirs.append(&mut part.dirs);
         Ok(())
@@ -150,76 +179,112 @@ impl Batch {
             ensure!(!protected.iter().any(|dir|key.starts_with(folded(dir))),"앱 데이터 폴더는 변경할 수 없습니다.");
         }
         for o in &self.originals {
-            check(&o.source,&o.stamp)?;
-            o.version.check(&o.source)?;
-            ensure!(!o.saved.try_exists()?,"원본 보관 위치에 파일이 생겼습니다.");
+            retry_locked(|| {
+                check(&o.source, &o.stamp)?;
+                o.version.check(&o.source)
+            }).with_context(|| format!("{} · 저장 전 원본 확인 실패", label(&o.source)))?;
+            ensure!(!o.saved.try_exists()?, "원본 보관 위치에 파일이 생겼습니다.\n{}", o.saved.display());
         }
         for o in &self.outputs {
-            ensure!(self.sources.contains(&folded(&o.path)) || !o.path.try_exists()?,"저장 위치에 파일이 생겼습니다.");
-            o.version.check(o.temp.as_deref().context("작업 파일을 확인하세요.")?)?;
+            ensure!(self.sources.contains(&folded(&o.path)) || !o.path.try_exists()?,
+                "저장 위치에 파일이 생겼습니다.\n{}", o.path.display());
+            let temp = o.temp.as_deref().context("작업 파일을 확인하세요.")?;
+            retry_locked(|| o.version.check(temp)).with_context(|| format!("{} · 압축 결과 확인 실패", label(&o.path)))?;
         }
         Ok(())
     }
 
     fn install(&mut self,p:&Progress)->Result<()> {
         for o in &mut self.originals {
-            ensure!(!p.stopped(),"작업 중단");
-            check(&o.source,&o.stamp)?;
-            move_exclusive(&o.source,&o.saved)
-                .map_err(|e|anyhow::anyhow!("{} · 원본 보관 실패 · {e:#}",label(&o.source)))?;
+            retry_locked(|| {
+                ensure!(!p.stopped(), "작업 중단");
+                check(&o.source, &o.stamp)?;
+                move_exclusive(&o.source, &o.saved)
+            }).with_context(|| format!("{} · 원본 보관 실패", label(&o.source)))?;
             o.moved=true;
-            o.version.check(&o.saved)?;
+            retry_locked(|| o.version.check(&o.saved)).with_context(|| format!("{} · 보관한 원본 확인 실패", label(&o.source)))?;
         }
         let total=self.outputs.len();
         for (i,o) in self.outputs.iter_mut().enumerate() {
             ensure!(!p.stopped(),"작업 중단");
             p.mark("저장 위치 확인",&label(&o.path),i,total);
-            let temp=o.temp.take().context("저장할 파일을 찾지 못했습니다.")?;
-            o.version.check(&temp)?;
-            temp.persist_noclobber(&o.path)
-                .map_err(|e|anyhow::anyhow!("{} · 결과 파일 저장 실패 · {}",label(&o.path),e.error))?;
+            retry_locked(|| {
+                ensure!(!p.stopped(), "작업 중단");
+                let temp = o.temp.as_deref().context("저장할 파일을 찾지 못했습니다.")?;
+                o.version.check(temp)?;
+                // Use the verified sibling directory for both arguments to MoveFileExW.
+                let target = temp.with_file_name(o.path.file_name().context("저장할 파일명을 확인하세요.")?);
+                let staged = o.temp.take().context("저장할 파일을 찾지 못했습니다.")?;
+                if let Err(error) = staged.persist_noclobber(target) {
+                    o.temp = Some(error.path);
+                    return Err(error.error.into());
+                }
+                Ok(())
+            }).with_context(|| format!("{} · 결과 파일 저장 실패", label(&o.path)))?;
             o.installed=true;
-            o.version.check(&o.path)?;
+            retry_locked(|| o.version.check(&o.path)).with_context(|| format!("{} · 저장한 파일 확인 실패", label(&o.path)))?;
         }
         Ok(())
     }
 
-    fn rollback(&mut self)->bool {
+    fn rollback(&mut self, progress: Option<&Progress>) -> bool {
         let mut ok=true;
         for o in self.outputs.iter_mut().rev().filter(|o|o.installed) {
-            if o.version.check(&o.path).is_err() || fs::remove_file(&o.path).is_err() {ok=false;}
+            if retry_locked(|| {
+                o.version.check(&o.path)?;
+                Ok(fs::remove_file(&o.path)?)
+            }).is_err() {ok=false;}
             else {o.installed=false;}
         }
         for o in self.originals.iter_mut().rev().filter(|o|o.moved) {
-            if o.version.check(&o.saved).is_err() || move_exclusive(&o.saved,&o.source).is_err() {ok=false;}
-            else {o.moved=false;}
+            if retry_locked(|| {
+                o.version.check(&o.saved)?;
+                move_exclusive(&o.saved, &o.source)
+            }).is_err() {ok=false;}
+            else {
+                o.moved = false;
+                // On macOS a move back changes ctime. Refresh only the original we
+                // moved and verified, while its lock is still held. A later edit
+                // will still fail the exact stamp check on the next attempt.
+                if let Some(p) = progress && let Ok(Some(after)) = identity(&o.source)
+                    && after != o.stamp && o.version.check(&o.source).is_ok() {
+                    p.restored_archive(&o.source, &o.stamp, after);
+                }
+            }
         }
         ok
     }
 
     pub fn publish(mut self,root:&Path,p:&Progress,commit:impl FnOnce(&[Output])->Result<()>)->Result<bool> {
-        let journal=root.join("outputs.pending.json");
-        ensure!(!journal.try_exists()?,"이전 파일 작업의 outputs.pending.json을 먼저 확인하세요.");
+        let journal = Self::journal(root)?;
         let data=serde_json::to_vec(&serde_json::json!({
             "originals":self.originals.iter().map(|o|(&o.source,&o.saved,&o.version,o.backup)).collect::<Vec<_>>(),
             "outputs":self.outputs.iter().map(|o|(&o.path,&o.version)).collect::<Vec<_>>(),
         }))?;
         ensure!(data.len()<=128<<20,"작업 목록을 나눠 주세요.");
-        profile::publish(&journal,&data)?;
+        profile::publish(&journal, &data)
+            .with_context(|| format!("작업 복구 기록을 저장하지 못했습니다.\n{}", journal.display()))?;
         if let Err(err)=self.install(p).and_then(|()|{
             ensure!(p.finish(),"작업 중단");
             commit(&self.outputs)
         }) {
-            ensure!(self.rollback(),"원본 복구가 끝나지 않았습니다. 앱 데이터 폴더의 outputs.pending.json을 확인하세요.");
-            let _=fs::remove_file(journal);
+            if !self.rollback(Some(p)) {
+                return Err(err).with_context(|| format!("원본 복구가 끝나지 않았습니다. 다음 파일을 확인하세요.\n{}", journal.display()));
+            }
+            if let Err(cleanup) = retry_locked(|| Ok(fs::remove_file(&journal)?)) {
+                return Err(err).with_context(|| format!("원본 복구 후 작업 기록 정리 실패 · {cleanup:#}\n{}", journal.display()));
+            }
             return Err(err);
         }
         self.complete=true;
         let mut warning=false;
         for o in self.originals.iter().filter(|o|!o.backup) {
-            if o.version.check(&o.saved).is_err() || fs::remove_file(&o.saved).is_err() {warning=true;}
+            if retry_locked(|| {
+                o.version.check(&o.saved)?;
+                Ok(fs::remove_file(&o.saved)?)
+            }).is_err() {warning=true;}
         }
-        if !warning {warning=fs::remove_file(journal).is_err();}
+        if !warning {warning=retry_locked(|| Ok(fs::remove_file(&journal)?)).is_err();}
         Ok(warning)
     }
 }
@@ -227,11 +292,85 @@ impl Batch {
 impl Drop for Batch {
     fn drop(&mut self) {
         if !self.complete {
-            self.rollback();
+            self.rollback(None);
             self.outputs.clear();
             for dir in self.dirs.iter().rev() {let _=fs::remove_dir(dir);}
         }
     }
+}
+
+#[test]
+fn long_archive_paths_publish_and_roll_back_under_the_original_spelling() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let base = temp.path().canonicalize()?;
+    #[cfg(windows)]
+    let base = PathBuf::from(base.to_string_lossy().trim_start_matches(r"\\?\"));
+    let mut folder = base.join("로컬 서재");
+    for _ in 0..5 { folder.push("shelf".repeat(11)); }
+    fs::create_dir_all(&folder)?;
+    let source = folder.join("모험 03권.zip");
+    let output = folder.join("(미완) 모험/모험★ 03권.cbz");
+    let backup = folder.join("bak/모험 03권.zip");
+    let root = base.join("profile");
+    fs::write(&source, b"original")?;
+    for rollback in [true, false] {
+        let stamp = identity(&source)?.unwrap();
+        let mut part = Batch::default();
+        part.stage(&source, &stamp, &output, None, |file| Ok(fs::write(file, b"converted")?))?;
+        part.replace(&source, &stamp, &output, true)?;
+        let mut batch = Batch::default();
+        batch.join_stages(part)?;
+        batch.check(&[&root])?;
+        let result = batch.publish(&root, &Progress::default(), |_| {
+            assert_eq!(fs::read(&output)?, b"converted");
+            assert_eq!(fs::read(&backup)?, b"original");
+            ensure!(!rollback, "catalog failure");
+            Ok(())
+        });
+        if rollback {
+            assert_eq!(result.unwrap_err().to_string(), "catalog failure");
+            assert_eq!(fs::read(&source)?, b"original");
+            assert!(!output.exists() && !backup.exists());
+        } else {
+            assert!(!result?);
+            assert!(!source.exists());
+            assert_eq!(fs::read(&output)?, b"converted");
+            assert_eq!(fs::read(&backup)?, b"original");
+        }
+        assert!(!root.join("outputs.pending.json").exists());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_archive_retries_only_the_temporary_sharing_violation() -> Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("작업.zip");
+    let target = temp.path().join("완료.cbz");
+    fs::write(&source, b"original")?;
+    let mut guard = Some(fs::OpenOptions::new().read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).open(&source)?);
+    let mut attempts = 0;
+    retry_locked(|| {
+        attempts += 1;
+        let moved = move_exclusive(&source, &target);
+        drop(guard.take());
+        moved
+    })?;
+    assert_eq!(attempts, 2);
+    fs::write(&source, b"new")?;
+    attempts = 0;
+    assert!(retry_locked(|| {
+        attempts += 1;
+        move_exclusive(&source, &target)
+    }).is_err());
+    assert_eq!(attempts, 1);
+    assert_eq!(fs::read(&source)?, b"new");
+    assert_eq!(fs::read(&target)?, b"original");
+    Ok(())
 }
 
 #[test]

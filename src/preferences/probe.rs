@@ -12,6 +12,7 @@ impl Desk {
         let p=&self.prefs;
         let a=&p.draft.archive;
         let mut result=json!({"boot":self.startup_stage(),"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
+            "comicSound":p.draft.comic_button_sound,
             "lang":interface::LANGUAGES[interface::current()].0,"langMenu":self.menu==Menu::Language,
             "captions":[interface::tr("적용"),interface::translated!("작업 목록에 {}개를 추가했습니다.",12)],
             "scale":(interface::scale()*100.).round() as usize,"font":p.index(List::Font),"fonts":p.fonts.len(),
@@ -25,6 +26,7 @@ impl Desk {
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()});
+        result["resetNotice"] = json!(self.status.as_deref() == Some("설정 변경으로 작업 목록을 초기화했습니다."));
         if p.page == 1 {
             result["tracks"] = json!(p.form.tracks.each_ref().map(|mark| mark.get().map(|r|
                 [f32::from(r.left()), f32::from(r.center().y - self.titlebar), f32::from(r.size.width)])));
@@ -47,6 +49,15 @@ impl Desk {
         result["form"]=json!({"focus":format!("{:?}",p.focus),"viewerPath":p.active_viewer_path(w,cx),"selection":p.selected.map(|(_,i)|i),"visible":visible,"limit":Slider::Threads.limit(),"hints":self.apply_notes().len(),
             "dragging":matches!(self.drag,Some(Drag::PreferenceSlider(_) | Drag::PreferenceRules(..)))});
         let choices = &p.choices;
+        if self.menu == Menu::Preferences && p.page == 0
+            && let Some(slot) = p.form.slot(PrefAction::Show(List::Language))
+            && let (Some(row), Some(field)) = (p.form.bounds(slot), p.form.choice_bounds(slot)) {
+            result["form"]["languageField"] = json!({
+                "label": f32::from(row.left()) + 18.,
+                "input": f32::from(field.center().x),
+                "y": f32::from(field.center().y - self.titlebar),
+            });
+        }
         result["form"]["choiceY"] = json!(-f32::from(choices.offset().y));
         result["form"]["choiceMax"] = json!(f32::from(choices.max_offset().y));
         result["form"]["choiceHeight"] = json!(f32::from(choices.bounds().size.height));

@@ -53,7 +53,7 @@ export async function checkPreferences({run,config,source}) {
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source)==='catalog');
     const old = config();
     const write = value => writeFileSync(join(source,'config.json'),JSON.stringify(value));
-    write({...old,play_sound:true,completion_sound:'Default.wav',telemetry_error_reports:true,telemetry_usage_stats:true,
+    write({...old,play_sound:true,comic_button_sound:true,completion_sound:'Default.wav',telemetry_error_reports:true,telemetry_usage_stats:true,
         img_quality:88,customExtra:{keep:true}});
     const initial = await run('open');
     assert.ok(initial.open && initial.ready && initial.source && !initial.dirty && !initial.apply);
@@ -91,15 +91,20 @@ export async function checkPreferences({run,config,source}) {
     assert.ok(!cancelledScale.list && !cancelledScale.dirty);
     await run('press-shift-tab');
     assert.equal((await run('press-shift-tab')).form.focus, 'Body(0)');
-    for (let i=1;i<=6;i++) {
+    for (let i=1;i<=7;i++) {
         const item = await run('press-tab');
         assert.equal(item.form.focus,'Body('+i+')');
         assert.ok(item.form.visible,'general preference '+i);
-        if (i===6 && item.scrollMax>item.paneHeight*0.2) {
+        if (i===4) {
+            const muted = await run('press-space');
+            assert.ok(!muted.comicSound && muted.sound && muted.dirty);
+            assert.ok((await run('press-space')).comicSound);
+        }
+        if (i===7 && item.scrollMax>item.paneHeight*0.2) {
             assert.equal(item.scrollY,-item.scrollMax);
         }
     }
-    for (let i=5;i>=0;i--) {
+    for (let i=6;i>=0;i--) {
         const item = await run('press-shift-tab');
         assert.equal(item.form.focus,'Body('+i+')');
         assert.ok(item.form.visible,'previous general preference '+i);

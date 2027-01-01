@@ -108,7 +108,7 @@ impl Button {
         matches!(&self.id,ElementId::NamedInteger(name,4) if name=="toolbar") ||
             matches!(&self.id,ElementId::NamedInteger(name,1 | 2) if name=="org-action") ||
             matches!(self.name(), "notes-filter"|"txt-choice"|"tool-choice"|"write-picker"|"write-zoom"|"chapter-indent"|"proof-sizes"|"proof-zoom"|"writer-asset-filter"|"book-font"|"book-cover-mode"|"book-cover-image"|"image-unit"|"rename-pattern"|"org-folder"|"org-batch"|"meta-pick"|"meta-sources"|"api-source"|"filters"|"groups"|"sort"|"more"|"initial"|"view-options"|"search-scope"|
-            "info-context"|"detail-more"|"root-actions"|"section-more"|"author-sort"|"recent-filter"|"layout-target"|"layout-group"|"layout-sort"|"layout-order")
+            "info-context"|"detail-more"|"root-actions"|"section-more"|"author-sort"|"recent-filter")
     }
 
     pub fn present(&self) -> bool {
@@ -247,7 +247,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let bounds=button.bounds.clone();
     let target=button.focus.clone();
     let metadata_select = matches!(button.name(), "meta-art-images" | "meta-pick" | "meta-filter-type" | "meta-sources" | "api-source");
-    let writer_option = matches!(button.name(), "writer-option" | "writer-menu" | "writer-manage-format" | "proof-theme" | "book-day" | "book-adjacent" | "book-period"
+    let writer_option = matches!(button.name(), "tool-select" | "writer-menu" | "writer-manage-format" | "proof-theme" | "book-day" | "book-adjacent" | "book-period"
         | "book-month" | "book-period-month" | "book-clear-date" | "book-today");
     let writer_focus = matches!(button.name(), "merge-range" | "blank-scope"
         | "import-select" | "range-audio" | "link-select" | "css-options" | "preset-options" | "image-width-unit")
@@ -290,7 +290,8 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     };
     let preference = matches!(button.name(), "close-daily" | "daily-all" | "daily-reset" | "cancel-daily" | "apply-daily"
         | "exclude-book" | "exclude-series" | "restore-book" | "restore-series");
-    let destination = button.name() == "move-destination";
+    let pointer_select = matches!(button.name(), "move-destination" | "author-source" | "send-devices"
+        | "layout-target" | "layout-group" | "layout-sort" | "layout-order");
     let button_is_radio = button.name() == "pick-list";
     let move_check = button.move_checkbox();
     let metadata_check = button.metadata_checkbox();
@@ -307,7 +308,16 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let missing_summary = button.name() == "gap-expand";
     let parent_folder = button.name() == "move-parent";
     let cover = button.name() == "detail-pic";
-    let accent = if missing_summary { style::frame_colors().danger } else if button.name() == "rating-value" { 0xf6bf43 } else if journey { 0xffffff } else { accent };
+    let accent = if missing_summary { style::frame_colors().danger } else if button.name() == "rating-value" { 0xf6bf43 } else { accent };
+    let focus_from = match button.name() {
+        "reading" => Some(0xf2f5ff),
+        "resume" => Some(0x111a32),
+        _ if journey => Some(0xffffff),
+        "open-folder" | "rec-settings" | "play" | "prev" | "next" | "page-dot" => Some(style::frame_colors().muted),
+        "open-library" | "empty-library-settings" => Some(style::frame_colors().ink),
+        "welcome-action" | "shuffle" | "read-rec" => Some(accent),
+        _ => None,
+    };
     let address_picker = matches!(button.name(), "network-list" | "readive-address");
     let catalog = button.name() == "tool-entry";
     let find_dialog = DRAWING.with_borrow(|frame| frame.as_ref().is_some_and(|f| f.menu == Menu::TxtFind));
@@ -338,7 +348,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "art-tabs" => Some((-1., 2.)),
         "art-source-clear" => Some((4., 16.)),
         "art-gallery-item" | "art-source-card" => Some((4., 13.)),
-        "art-archive-page" => Some((4., 11.)),
+        "art-archive-page" | "art-source-page" => Some((4., 11.)),
         "art-source-pick" | "art-source-search" | "art-collapse-all" | "tool-check-all" => Some((4., 12.)),
         "tool-choice" if matches!(&button.id, ElementId::NamedInteger(_, 2..=9)) => Some((4., 12.)),
         "opt-name" | "opt-undo" | "opt-check-all" | "opt-report" | "name-rescan" | "name-errors" => Some((4., 11.)),
@@ -361,6 +371,11 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "rec-settings" | "shuffle" | "prev" | "next" | "page-dot" | "play" => Some((4., 11.)),
         "read-rec" => Some((4., 0.)),
         "rec-book" => Some((4., 10.)),
+        "open-folder" => dashboard_ring(7., 4.),
+        "open-library" | "empty-library-settings" => dashboard_ring(9., 5.),
+        "reading" => Some((4., 0.)),
+        "resume" => dashboard_ring(9., 4.),
+        "continue-info" => Some((5., 13.)),
         "welcome-action" => dashboard_ring(11., 5.),
         "today" => dashboard_ring(8., 5.),
         "shelf-link" | "weekly-link" | "quote-link" => dashboard_ring(7., 4.),
@@ -461,7 +476,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         "more" | "actions" => Some((4., 11.)),
         "detail" | "toggle-side" => Some((3., 10.)),
         "select-all" => Some((4., 8.)),
-        "layout-target" | "layout-group" | "layout-sort" | "layout-order" => Some((3., 7.)),
+        "layout-target" | "layout-group" | "layout-sort" | "layout-order" => Some((4., 7.)),
         "column-move" => Some((4., 8.)),
         "toggle-column" => Some((4., 24.)),
         "cancel-layout" | "apply-layout" | "add-preset" | "delete-preset" | "entry-cancel" | "entry-confirm" => Some((4., 11.)),
@@ -531,9 +546,24 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     };
     let node = node.track_focus(&button.focus)
         .when(list_item && outline, |n| n.bg(rgb(style::frame_colors().tint)))
-        .child(canvas(move |r,_,_|bounds.set(Some(focus_rect(r))),move |r,_,w,_|{
-            if !catalog && !cover && !rename_position && !address_picker && !writer_option && !metadata_select && target.is_focused(w) && (destination || writer_focus || outline || w.last_input_was_keyboard()) {
+        .child(canvas(move |r,_,_|bounds.set(Some(focus_rect(r))),move |r,_,w,cx|{
+            if !catalog && !cover && !rename_position && !address_picker && !writer_option && !metadata_select && target.is_focused(w) && (pointer_select || writer_focus || outline || w.last_input_was_keyboard()) {
                 if let Some((distance, radius)) = workspace {
+                    // Only the incoming outline transitions. Losing focus removes the
+                    // solid outline immediately, even if its color was still changing.
+                    if let Some(ink) = focus_from {
+                        let reduced = cx.global::<settings::Motion>().reduced(cx);
+                        let t = w.with_global_id("dashboard-focus".into(), |id, w| {
+                            w.with_element_state(id, |last: Option<style::Visibility>, w| {
+                                let mut effect = last.unwrap_or_default();
+                                (effect.ease_out(true, 300., reduced, w), effect)
+                            })
+                        });
+                        let stroke = (2. * t).floor().max(1.);
+                        let inset = 4. - stroke - 2. * t;
+                        paint_focus(w, r.inset(px(inset - distance)), style::mix(ink, accent, t), stroke, (radius - inset).max(0.));
+                        return;
+                    }
                     // The library marker and padding are clickable, outside the focused button.
                     let rect = if transfer_check { focus_rect(r) }
                     else if leading_check {
@@ -567,7 +597,7 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
                 else if detail_toggle { r.inset(px(-3.)) } else if preference_option {
                     let side = px(interface::size(15.) + 10.);
                     Bounds::new(point(r.left() + px(6.), r.center().y - side * 0.5), size(side, side))
-                } else if preference { r.inset(px(-5.)) } else if tab || stat || support {r.inset(px(1.))} else if profile_tab || destination || metadata || hit || tag || dashboard {r.inset(px(-4.))} else {r};
+                } else if preference { r.inset(px(-5.)) } else if tab || stat || support {r.inset(px(1.))} else if profile_tab || pointer_select || metadata || hit || tag || dashboard {r.inset(px(-4.))} else {r};
                 let radius = if tab || profile_tab || preference_option || stat || seek || epub_checkbox || tag_summary { 0. }
                     else if support { 4. } else if mini { 17. } else if shelf || detail_toggle { 10. }
                     else if preference { preference_radius } else if hit { 14. }
@@ -661,11 +691,12 @@ pub(crate) fn click_with_focus(
             }
         }))
     } else { node };
-    node.on_key_down(cx.listener(move |desk,e:&KeyDownEvent,w,cx| {
+    let picker = matches!(button.name(), "tool-choice" | "txt-choice" | "write-picker" | "write-zoom" | "chapter-indent"
+        | "writer-asset-filter" | "book-font" | "book-cover-mode" | "book-cover-image" | "image-unit"
+        | "proof-sizes" | "proof-zoom")
+        || matches!(&button.id, ElementId::NamedInteger(name, 5) if name == "chapter-search");
+    let node = node.on_key_down(cx.listener(move |desk,e:&KeyDownEvent,w,cx| {
             if !keyboard.focus.is_focused(w) || e.prefer_character_input {return;}
-            let picker = matches!(keyboard.name(), "write-picker" | "write-zoom" | "chapter-indent"
-                | "writer-asset-filter" | "book-font" | "book-cover-mode" | "book-cover-image" | "image-unit"
-                | "proof-sizes" | "proof-zoom");
             let modifiers = e.keystroke.modifiers;
             let heading = matches!(keyboard.name(), "column-sort" | "section-toggle")
                 && modifiers.shift && !modifiers.alt && matches!(e.keystroke.key.as_str(), "enter" | "space");
@@ -679,7 +710,7 @@ pub(crate) fn click_with_focus(
                 return;
             }
             let edge=match e.keystroke.key.as_str() {
-                "f4" if picker => Edge::Selected,
+                "f4" | "up" | "down" if picker => Edge::Selected,
                 "up" if keyboard.opens_list()=>Edge::Last,
                 "down" if keyboard.opens_list()=>Edge::First,
                 "right" if !desk.keys.pointer_context && keyboard.branch() && desk.menu.context_parent() => Edge::First,
@@ -692,13 +723,20 @@ pub(crate) fn click_with_focus(
             w.prevent_default();
             cx.stop_propagation();
             if !e.is_held {desk.invoke_control(&keyboard,Some(edge),&*invoke,w,cx);}
-        }))
-        .on_click(cx.listener(move |desk,e:&ClickEvent,w,cx| {
+        }));
+    if picker {
+        return node.on_mouse_down(MouseButton::Left, cx.listener(move |desk, _, w, cx| {
+            w.prevent_default();
             cx.stop_propagation();
-            if !matches!(e,ClickEvent::Keyboard(_)) {
-                desk.invoke_control(&button,None,&*action,w,cx);
-            }
-        }))
+            desk.invoke_control(&button, None, &*action, w, cx);
+        }));
+    }
+    node.on_click(cx.listener(move |desk,e:&ClickEvent,w,cx| {
+        cx.stop_propagation();
+        if !matches!(e,ClickEvent::Keyboard(_)) {
+            desk.invoke_control(&button,None,&*action,w,cx);
+        }
+    }))
 }
 
 /// Buttons outside the library window use native Tab order and keyboard clicks.
@@ -851,6 +889,10 @@ impl Controls {
     // The absolute canvas starts inside the 1px border of these controls.
     pub(crate) fn bordered_target(node: Div, id: impl Into<ElementId>, radius: f32, cx: &App) -> Stateful<Div> {
         Self::outlined_target(node, id, Some((4., radius + 3.)), cx)
+    }
+
+    pub(crate) fn select_target(node: Div, id: impl Into<ElementId>, radius: f32, cx: &App) -> Stateful<Div> {
+        Self::control_target(node, id, Some((4., radius + 3.)), true, cx)
     }
 
     pub(crate) fn rounded_target(node: Div, id: impl Into<ElementId>, radius: f32, cx: &App) -> Stateful<Div> {

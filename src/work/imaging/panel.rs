@@ -97,7 +97,7 @@ impl Pane<'_, '_> {
         let v = self.editor;
         let c = self.c;
         let (w, h) = v.recipe.size;
-        let compare = self.action("원본 보기", Some("Eye"), v.original).px(px(11.));
+        let compare = self.action("원본 보기", Some("Eye")).px(px(11.));
         let header = row().w_full().flex_none().mb(px(10.)).gap(px(8.))
             .child(self.control(compare, Control::Button(Action::Compare), true)).child(grow())
             .child(line(format!("{} · {w} × {h} px", interface::tr("결과 크기")), 11., 450., c.muted));
@@ -109,31 +109,41 @@ impl Pane<'_, '_> {
         let bar = interface::row_height(24.);
         let color = if v.invalid || !v.message.is_empty() { c.danger } else { c.muted };
         col().flex_1().h_full().min_w_0().child(header)
-            .child(self.stage((width, height - interface::row_height(32.) - 10. - bar)))
+            .child(self.stage((width, height - Pane::action_height() - 10. - bar)))
             .child(div().h(px(bar)).pt(px(7.)).flex_none().child(line(status.to_owned(), 11., 440., color)))
     }
     fn footer(&self, padding: f32, height: f32) -> Div {
         let c = self.c;
         let v = self.editor;
-        let title = if matches!(v.return_to, Menu::AuthorEdit(_)) { "편집을 적용한 뒤 이 사진 사용을 눌러 저장하세요." }
-            else if v.output.png_only { "원본을 유지하고 편집한 이미지를 새 자료로 추가합니다." }
-            else { "편집 결과를 새 표지에 반영합니다. 책에 적용하려면 표지 저장을 누르세요. 최대 16MiB까지 사용할 수 있습니다." };
+        let title = v.apply_hint();
         let mut bar = row().w_full().flex_none().h(px(height)).gap(px(8.)).px(px(padding)).border_t_1().border_color(rgb(c.line))
-            .child(label(title, 11., 420., c.muted).whitespace_normal().line_height(px(interface::size(16.5))).flex_1().min_w_0());
+            .child(label(title, 11., 400., c.muted).whitespace_normal().line_height(px(interface::size(11.) * 1.5)).flex_1().min_w_0());
         for (name, glyph, key) in [
             ("모두 재설정", Some("RotateCcw"), Control::Button(Action::Reset)),
             ("취소", None, Control::Cancel), ("적용", Some("Check"), Control::Apply),
         ] {
             let primary = key == Control::Apply;
             let ink = if primary { c.button } else { c.ink };
-            let button = center().gap(px(6.)).px(px(13.)).h(px(interface::row_height(36.))).rounded(px(9.))
+            let button = center().gap(px(6.)).px(px(13.)).h(px(footer_button_height())).rounded(px(9.))
                 .border_1().border_color(rgb(if primary { c.accent } else { c.line }))
                 .when(primary, |n| n.bg(rgb(c.accent)))
-                .children(glyph.map(|name| icon(name, 16., ink)))
-                .child(label(name, 13., if primary { 650. } else { 420. }, ink));
+                .children(glyph.map(|name| icon(name, 15., ink)))
+                .child(label(name, 13., if primary { 650. } else { 400. }, ink));
             bar = bar.child(self.control(button, key, !primary || (v.image.is_some() && !v.invalid)));
         }
         bar
+    }
+}
+
+fn footer_button_height() -> f32 {
+    (interface::size(13.) * 1.4 + 14.).max(36.)
+}
+
+impl Editor {
+    fn apply_hint(&self) -> &'static str {
+        if matches!(self.return_to, Menu::AuthorEdit(_)) { "편집을 적용한 뒤 이 사진 사용을 눌러 저장하세요." }
+        else if self.output.png_only { "원본을 유지하고 편집한 이미지를 새 자료로 추가합니다." }
+        else { "편집 결과를 새 표지에 반영합니다. 책에 적용하려면 표지 저장을 누르세요. 최대 16MiB까지 사용할 수 있습니다." }
     }
 }
 
@@ -143,25 +153,34 @@ struct Layout {
 }
 
 impl Desk {
-    fn picture_layout(&self) -> Layout {
+    fn picture_layout(&self, editor: &Editor, w: &Window) -> Layout {
         let compact = self.height <= 650. || self.width <= 700.;
         let (width, height) = ((self.width - 32.).min(1120.), (self.height - 32.).min(820.));
         let padding = if compact { 14. } else { 22. };
         let available = width - 2. * padding - 2.;
         let edge = if compact { 21. } else { 33. };
-        let head = edge + interface::size(23.8).max(32.);
-        let tabs_h = interface::row_height(32.);
-        let footer = (edge - if compact { 0. } else { 4. }) + interface::row_height(36.)
-            + if available < interface::size(810.) { interface::size(if compact { 9. } else { 3. }) } else { 0. };
+        let head = edge + (interface::size(18.) * 1.4).max(32.);
+        let tabs_h = (interface::size(11.) * 1.45 + 12.).max(32.);
+        let mut content = footer_button_height();
+        if available < interface::size(920.) {
+            let buttons = [("모두 재설정", 400.), ("취소", 400.), ("적용", 650.)]
+                .into_iter().map(|(name, weight)| caption_width(w, name, 13., weight)).sum::<f32>();
+            let space = (available - buttons - 3. * (28. + 8.) - 2. * 21.).max(180.);
+            let lines = Lettering::workspace(11., 400., self.c.muted)
+                .wrap_lines(interface::tr(editor.apply_hint()), px(space), None, w);
+            content = content.max(lines.len() as f32 * interface::size(11.) * 1.5 + 12.);
+        }
+        let footer = (if compact { 21. } else { 29. }) + content;
         let remaining = height - 2. - head - footer - tabs_h - 12. - padding * 2.;
-        let field_w = if width < 729. { 175. } else { interface::size(247.).clamp(247., (available * 0.44).max(247.)) };
+        let field_w = if width < 729. { 175. } else { 247. };
         Layout { width, height, compact, head, padding, available, tabs_h, footer, remaining, field_w }
     }
 
-    pub(super) fn preview_limit(&self, w: &Window, dimensions: Size) -> u32 {
-        let layout = self.picture_layout();
+    pub(super) fn preview_limit(&self, w: &Window, editor: &Editor) -> u32 {
+        let dimensions = editor.dimensions();
+        let layout = self.picture_layout(editor, w);
         let width = layout.available - layout.field_w - 31. - 32.;
-        let height = layout.remaining - interface::row_height(32.) - 10. - interface::row_height(24.) - 32.;
+        let height = layout.remaining - Pane::action_height() - 10. - interface::row_height(24.) - 32.;
         let (x, y) = dimensions;
         let scale = (width / x as f32).min(height / y as f32).min(1.);
         (x.max(y) as f32 * scale * w.scale_factor()).round().clamp(1., 1000.) as u32
@@ -179,31 +198,31 @@ impl Desk {
             let selected = v.page == page;
             let button = crate::shell::BarButton::ImageTab(i);
             let amount = self.bar_hover.amount(button);
-            let color = if selected { c.accent } else { mix(c.muted, c.ink, amount) };
+            let color = mix(if selected { c.accent } else { c.muted }, c.ink, amount);
             let node = center().w(px((available / 5.).min(160.))).h(px(height)).rounded_t(px(6.))
                 .bg(rgb(mix(c.card, c.hover, amount))).mb(px(-1.))
                 .border_b(px(2.)).border_color(if selected { rgb(c.accent) } else { rgba(0) })
-                .child(line(name, 11., 460., color));
+                .child(line(name, 11., 400., color));
             if v.editing { tabs = tabs.child(node.opacity(0.43)); continue; }
             let target = Control::Button(Action::Show(page));
             let node = click(v.nav.track(target, node, c), ("image-tab", i), cx, move |s, w, cx| {
                 s.activate_picture(target, false, w, cx);
-            }).active(move |n| n.bg(rgb(c.tint)));
+            });
             tabs = tabs.child(self.bar_button(node, button, cx));
         }
         tabs
     }
 
-    pub(crate) fn image_dialog(&self, cx: &Context<Self>) -> Div {
+    pub(crate) fn image_dialog(&self, w: &Window, cx: &Context<Self>) -> Div {
         let Some(v) = &self.work.imaging else { return div(); };
         v.nav.stops.borrow_mut().clear();
         let c = self.c;
-        let Layout { width, height, compact, head, padding, available, tabs_h, footer, remaining, field_w } = self.picture_layout();
+        let Layout { width, height, compact, head, padding, available, tabs_h, footer, remaining, field_w } = self.picture_layout(v, w);
         let gutter = if v.scroll.max_offset().y > px(0.) { 10. } else { 0. };
-        let pane = Pane { editor: v, c, cx, width: field_w - gutter, compact };
-        let dismiss = center().size(px(32.)).rounded(px(7.)).child(icon("X", 17., c.muted));
+        let pane = Pane { desk: self, editor: v, c, cx, width: field_w - gutter, compact };
+        let dismiss = center().size(px(32.)).rounded(px(7.));
         let header = row().w_full().flex_none().h(px(head)).px(px(padding)).border_b_1().border_color(rgb(c.line))
-            .child(label("이미지 편집", 17., 680., c.ink)).child(grow()).child(pane.control(dismiss, Control::Dismiss, true));
+            .child(label("이미지 편집", 18., 680., c.ink)).child(grow()).child(pane.control(dismiss, Control::Dismiss, true));
         let tabs = self.image_tabs(&pane, available, tabs_h, cx);
         let options = div().id(("image-options", v.page as usize)).size_full().overflow_y_scroll()
             .py(px(7.)).pl(px(7.)).pr(px(14.)).child(pane.options());

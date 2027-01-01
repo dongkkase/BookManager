@@ -121,8 +121,9 @@ impl Desk {
                     .child(self.art_row_action(r, 0, check, cx))
                     .child(title_hint(file_name, file.path.to_string_lossy().into_owned(), c));
                 if matches!(method, Method::Linked | Method::Text | Method::Convert) {
-                    title = title.child(label(storage(method), 10., 610., c.gold).flex_none()
-                        .rounded(px(4.)).bg(rgb(mix(c.card, c.gold, 0.11))).px(px(6.)).py(px(2.)));
+                    let badge = label(storage(method), 10., 610., c.gold).flex_none().id(("art-storage", i))
+                        .rounded(px(4.)).bg(rgb(mix(c.card, c.gold, 0.11))).px(px(6.)).py(px(2.));
+                    title = title.child(title_hint(badge, help::storage_hint(Media::of(&file.path), method), c));
                 }
                 let comic = Media::of(&file.path) == Media::Comic;
                 let pages = if comic { number(file.members.len()) } else { "—".to_string() };
@@ -136,7 +137,9 @@ impl Desk {
                 } else {
                     let hint = if !comic { "이 파일은 페이지 파일명 변경을 지원하지 않습니다." }
                         else { "페이지 파일명 연속 번호로 변경을 켜면 미리보기를 볼 수 있습니다." };
-                    (preview.opacity(0.45).id(("art-preview-disabled", i)), hint)
+                    let disabled = preview.opacity(0.45).id(("art-preview-disabled", i)).cursor_default()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                    (disabled, hint)
                 };
                 let (text, ink) = t.row_status(file, i, c);
                 let status = center().flex_none().gap(px(5.)).w(px(columns.state)).child(dot(5., ink)).child(line(text, 12., 550., ink));
@@ -146,12 +149,23 @@ impl Desk {
                     .bg(rgb(background)).child(title).child(cell(pages))
                     .child(cell(format!("{:.1} MB", file.stamp.size as f64 / 1048576.)))
                     .child(center().flex_none().w(px(columns.preview)).child(title_hint(preview, hint, c)))
-                    .child(status).child(center().w(px(columns.remove)).child(title_hint(remove, "목록에서 제거", c)))
+                    .child(title_hint(status.id(("art-status", i)), text, c))
+                    .child(center().w(px(columns.remove)).child(title_hint(remove, "목록에서 제거", c)))
                     .id(("art-select", i)).cursor_pointer()
                     .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| s.tool_select_file(i, false, w, cx)));
                 Some(div().w_full().child(self.bar_button(row, row_key, cx)))
             }
         }
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn art_preview_point(&self, index: usize) -> Point<Pixels> {
+        let q = &self.work.queues[SLOT];
+        let view = q.scroll.0.borrow().base_handle.bounds();
+        let columns = Columns::new(f32::from(view.size.width));
+        let geometry = self.work.tools.covers.groups.geometry();
+        point(view.right() - px(columns.remove + columns.state + columns.preview / 2.),
+            view.top() + px(geometry.group + geometry.file * (index as f32 + 0.5)))
     }
 
     pub(super) fn art_queue(&self, l: Layout, window: &Window, cx: &Context<Self>) -> Div {

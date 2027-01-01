@@ -76,6 +76,9 @@ impl Desk {
             }
         });
         let control = self.bar_button(control, key, cx);
+        let control = if i == 5 {
+            self.tool_select_input(control, Menu::ToolChoice(ToolChoice::Writer(Choice::SearchScope)), cx)
+        } else { control };
         let title = match i {
             0 => Some(format!("{} · Shift+Enter", interface::tr("이전 찾기"))),
             1 => Some(format!("{} · Enter", interface::tr("다음 찾기"))),

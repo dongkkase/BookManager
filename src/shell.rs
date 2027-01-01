@@ -856,7 +856,10 @@ impl Desk {
         let available = self.width - 28. - 12. - standby - version_width
             - if audio { if self.width <= 1260. { 332. } else { 352. } } else { 0. };
         let (named, support_named) = support::footer_labels(w, self.width, available, show_support);
-        let job = self.job_footer(cx);
+        let job = self.job_footer(cx).or_else(|| {
+            (self.pending && self.files.path_result.as_ref().is_some_and(|r| r.library_move))
+                .then(|| (interface::tr("목록 갱신 중...").to_owned(), 0.94))
+        });
         let busy = job.is_some() || self.pending || self.saving_catalog || self.find.index.busy();
         let mut status = row().flex_1().min_w_0().overflow_hidden().gap(px(10.));
         if !services.is_empty() {

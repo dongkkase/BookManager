@@ -195,8 +195,10 @@ impl Desk {
     }
 
     pub(super) fn choose_note_book(&mut self, book: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
-        self.notebook.filter.book = book;
-        self.notebook.change();
+        if self.notebook.filter.book != book {
+            self.notebook.filter.book = book;
+            self.notebook.change();
+        }
         self.menu=Menu::None;
         self.focus.focus(w,cx);
     }

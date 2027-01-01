@@ -18,21 +18,24 @@ impl Desk {
         (text + 2. + 12. + 20. + 15. + 8.).clamp(170., 222.)
     }
 
-    pub(in crate::work) fn renamer_report(&self)->Option<crate::work::results::Report>{
+    pub(in crate::work) fn renamer_report(&self) -> Option<crate::work::results::Report> {
+        self.work.rename.result.clone()
+    }
+
+    pub(super) fn rename_report(&self, r: engine::ResultSet) -> crate::work::results::Report {
         use crate::work::results::{LogEntry,Outcome,Report};
-        let r=self.work.rename.result.as_ref()?;
-        let entries=r.outputs.iter().map(|(path,changed)|{
-            if *changed{LogEntry::new(path,Outcome::Saved,"")}
-            else{LogEntry::new(path,Outcome::Skipped,interface::tr("원본 유지"))}
+        let entries = r.outputs.iter().map(|item| match item {
+            engine::ArchiveOutput::Saved { source, path } => LogEntry::renamed_archive(source, path),
+            engine::ArchiveOutput::Kept(path) => LogEntry::new(path, Outcome::Skipped, interface::tr("원본 유지")),
         }).collect();
-        let mut report=Report::new("내부 파일명 변경 완료",entries);
+        let mut report=Report::archive("내부 파일명 변경 완료",entries);
         report.summary=interface::translated!("이미지 변경 {}쪽 · WebP 변환 {}쪽",number(r.modified),number(r.webp));
         report.warn(r.log_warning,"파일은 저장했지만 작업 로그를 남기지 못했습니다.");
         report.warn(r.warning,"저장은 끝났습니다. 서재에서 표지와 기록을 새로 고쳐 주세요.");
         report.warn(r.map.cleanup_warning,"임시 파일과 outputs.pending.json을 확인하세요.");
         let include=self.pass_skipped();
         if r.forward_count(include)>0{report.forward(Tab::Metadata,r.metadata_paths(include));}
-        Some(report)
+        report
     }
 
     pub(in crate::work) fn retire_renamer_result(&mut self){self.work.rename.result=None;}

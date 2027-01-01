@@ -84,12 +84,12 @@ impl Menu {
     }
 
     pub(crate) fn toolbar_dropdown(self) -> bool {
-        self.browse_dropdown() && !matches!(self, Self::LayoutChoice(_))
+        self.browse_dropdown()
     }
 
     pub(crate) fn browse_dropdown(self) -> bool {
         matches!(self, Self::NoteFilter(_) | Self::Filter | Self::Group | Self::Sort | Self::Initials | Self::More |
-            Self::Layouts | Self::LayoutChoice(_) | Self::RecentOptions(_) | Self::Scope | Self::Target | Self::Language)
+            Self::Layouts | Self::RecentOptions(_) | Self::Scope | Self::Target | Self::Language)
     }
 }
 
