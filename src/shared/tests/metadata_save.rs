@@ -9,6 +9,65 @@ fn load(db:&Shared,path:&Path)->Result<(Draft,Identity,Fields)> {
 }
 
 #[test]
+fn comic_metadata_save_restores_dates_in_the_file_and_live_queue() -> Result<()> {
+    use std::io::Write;
+    use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+    let f = sandbox(None)?;
+    let folder = f.link.0.source.parent().unwrap().join("작업 목록");
+    fs::create_dir(&folder)?;
+    f.link.patch(|v| { v["libraries"] = json!([folder]); Ok(()) })?;
+    let old = "2019-05-04 01:02:03";
+    for (name, added) in [("first.cbz", ""), ("empty.zip", "null"), ("updated.cbz", old), ("duplicate.cbz", old), ("lowercase.zip", old)] {
+        let path = folder.join(name);
+        let mut zip = ZipWriter::new(fs::File::create(&path)?);
+        zip.start_file("01.jpg", SimpleFileOptions::default())?;
+        zip.write_all(b"unchanged page")?;
+        if !added.is_empty() {
+            zip.start_file("ComicInfo.xml", SimpleFileOptions::default())?;
+            write!(zip, "<ComicInfo><Year>1987</Year>")?;
+            if name == "duplicate.cbz" {
+                write!(zip, "<ComicZipAddedDate>null</ComicZipAddedDate>\
+                    <ComicZipAddedDate>2023-01-02T12:34:56Z</ComicZipAddedDate>\
+                    <ComicZipModifiedDate>2024-07-20 03:02:01</ComicZipModifiedDate>")?;
+            }
+            let tag = if name == "lowercase.zip" { "comiczipaddeddate" } else { "ComicZipAddedDate" };
+            write!(zip, "<{tag}>{added}</{tag}>\
+                <ComicZipModifiedDate>{old}</ComicZipModifiedDate><Extra>keep</Extra></ComicInfo>")?;
+        }
+        zip.finish()?;
+        let (mut draft, mut stamp, mut fields) = load(&f.link, &path)?;
+        if name == "duplicate.cbz" {
+            assert_eq!(fields["added"], old);
+            assert_eq!(fields["modified"], "2024-07-20 03:02:01");
+        }
+        let mut first = None;
+        for title in ["첫 저장", "다시 저장"] {
+            fields.insert("title", title.to_owned());
+            stamp = draft.save(&f.link, &path, &stamp, &mut fields, (false, &folder), &Job::default())?;
+            let modified = &fields["modified"];
+            chrono::NaiveDateTime::parse_from_str(modified, "%Y-%m-%d %H:%M:%S")?;
+            assert_ne!(modified, old);
+            let expected = first.get_or_insert_with(|| if added == old { old.to_owned() } else { modified.clone() });
+            assert_eq!(&fields["added"], expected);
+            assert!(!draft.dirty(&fields));
+            let loaded = load(&f.link, &path)?.2;
+            assert_eq!(loaded["added"], fields["added"]);
+            assert_eq!(loaded["modified"], fields["modified"]);
+            let mut zip = ZipArchive::new(fs::File::open(&path)?)?;
+            let mut xml = String::new();
+            std::io::Read::read_to_string(&mut zip.by_name("ComicInfo.xml")?, &mut xml)?;
+            assert_eq!(xml.matches("<ComicZipAddedDate>").count(), 1);
+            assert_eq!(xml.matches("<ComicZipModifiedDate>").count(), 1);
+            if !added.is_empty() {
+                assert!(xml.contains("<Year>1987</Year>") && xml.contains("<Extra>keep</Extra>"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn metadata_database_and_content_identical_text_siblings()->Result<()> { verify(None) }
 
 #[test]

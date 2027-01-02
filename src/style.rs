@@ -401,11 +401,19 @@ pub fn line(text: impl crate::interface::Caption, size: f32, weight: f32, color:
 }
 /// Keep the filter before the dialog and after all background content.
 pub(crate) fn backdrop(tint: Rgba, sigma: f32) -> impl IntoElement {
+    blur_layer(tint, sigma, true)
+}
+
+// A cover preview's backdrop stops at the workspace. Sampling the blank
+// strip reserved for the native caption leaves a bright rim on dark shelves.
+pub(crate) fn content_backdrop(tint: Rgba, sigma: f32) -> impl IntoElement {
+    blur_layer(tint, sigma, false)
+}
+
+fn blur_layer(tint: Rgba, sigma: f32, extend: bool) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, window, _| {
-        // Expand the workspace filter under the caption. Editor overlays
-        // keep their own vertical bounds between the two navigation bars.
         let workspace = Bounds::new(point(px(0.), crate::titlebar::height(window)), crate::titlebar::viewport(window));
-        let bounds = if bounds == workspace { Bounds::new(Point::default(), window.viewport_size()) } else { bounds };
+        let bounds = if extend && bounds == workspace { Bounds::new(Point::default(), window.viewport_size()) } else { bounds };
         #[cfg(target_os = "macos")]
         gpui_platform_apple::backdrop::paint(bounds, tint, sigma, window);
         #[cfg(target_os = "windows")]

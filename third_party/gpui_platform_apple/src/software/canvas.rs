@@ -165,10 +165,11 @@ impl Canvas {
 
     pub fn draw(&mut self, scene: &Scene, tiles: &HashMap<AtlasTextureId, Bitmap>) {
         use PrimitiveBatch::*;
+        let cards = crate::card::Instances::new(scene);
         for batch in scene.batches() {
             match batch {
-                Shadows(range) => for shadow in &scene.shadows[range] { self.shadow(shadow); },
-                Quads(range) => for quad in &scene.quads[range] {
+                Shadows(range) => for shadow in &cards.shadows[range] { self.shadow(shadow); },
+                Quads(range) => for quad in &cards.quads[range] {
                     if let Some(blur) = crate::backdrop::filter(quad) {
                         if blur.bottom > 0. {
                             let (width, height) = self.pixels.dimensions();
@@ -207,12 +208,12 @@ impl Canvas {
                 Underlines(range) => for line in &scene.underlines[range] { self.underline(line); },
                 MonochromeSprites { texture_id, range } => {
                     if let Some(tile) = tiles.get(&texture_id) {
-                        for s in &scene.monochrome_sprites[range] { self.glyph(s, tile); }
+                        for s in &cards.monochrome_sprites[range] { self.glyph(s, tile); }
                     }
                 }
                 PolychromeSprites { texture_id, range } => {
                     if let Some(tile) = tiles.get(&texture_id) {
-                        for s in &scene.polychrome_sprites[range] { self.image(s, tile); }
+                        for s in &cards.polychrome_sprites[range] { self.image(s, tile); }
                     }
                 }
                 // GPUI on macOS provides grayscale glyphs. BookManager has no

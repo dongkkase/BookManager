@@ -226,8 +226,10 @@ impl Desk {
     fn select_cover_subject(&mut self, group: bool, w: &mut Window, cx: &mut Context<Self>) {
         let editor = &mut self.work.tools.covers;
         editor.group_selected = group;
+        if group { editor.new.clear_suggestion(w, cx); }
         editor.queue_focus.focus(w, cx);
         self.refresh_cover_editor(true, w, cx);
+        if !group { self.preview_first_image(w, cx); }
         self.begin_art_search(1, w, cx);
         cx.notify();
     }
@@ -293,7 +295,12 @@ impl Desk {
             editor.gallery_error.clear();
             editor.fetching = false;
         }
-        if new {editor.scope=Some(scope);editor.new.clear(w,cx);}
+        if new {
+            editor.scope = Some(scope);
+            editor.new.clear(w, cx);
+        } else if old {
+            editor.new.clear_suggestion(w, cx);
+        }
         let archive = old && editor.archive;
         if old {self.load_tool_image(false,None,move |_|preview::existing(&book,cover.as_deref()),w,cx);}
         if new && let Some(art)=candidate {self.load_tool_image(true,None,move |_|Ok(Some(art)),w,cx);}

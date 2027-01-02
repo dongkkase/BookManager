@@ -312,8 +312,8 @@ impl Desk {
             return panel.child(if cx.global::<settings::Motion>().reduced(cx) {
                 loading.child(label("표지를 찾는 중입니다.", 12., 400., c.ink))
             } else {
-                loading.child(img(style::reader_loading_image()).id("art-search-loading")
-                    .size(px(150.)).max_w_full().max_h_full().object_fit(ObjectFit::Contain))
+                loading.child(div().size(px(150.)).max_w_full().max_h_full()
+                    .child(crate::custom_media::loading::Indicator("art-search-loading")))
             });
         }
         if state.results.entries.is_empty() {

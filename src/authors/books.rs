@@ -488,10 +488,12 @@ impl Desk {
             let face = Lettering::listing(12., 650., if selected { c.accent } else { c.ink });
             let lines = face.normal_lines(title, px(g.cover), Some(2), w);
             let pic = self.shelf_jacket(id, g.cover, g.cover * 1.42, light).relative();
-            let card = col().relative().top(px(lift)).gap(px(7.)).w_full().child(pic)
-                .child(col().children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.36)))))
-                .when(selected, |n| n.child(div().absolute().inset(px(-3.)).rounded(px(8.)).rounded_l(px(6.))
-                    .border_2().border_color(rgb(c.accent))));
+            let card = crate::shelves::animate_cover(col().relative().gap(px(7.)).w_full(), lift, light, |card| {
+                card.child(pic)
+                    .child(col().children(lines.into_iter().map(|line| shaped_caption(line, leading(face.size, 1.36)))))
+                    .when(selected, |n| n.child(div().absolute().inset(px(-3.)).rounded(px(8.)).rounded_l(px(6.))
+                        .border_2().border_color(rgb(c.accent))))
+            });
             col().w(px(g.cover)).relative().flex_none().rounded(px(4.))
                 .when(selected, |n| n.bg(rgb(c.tint)).shadow(vec![outline_ring(c.tint, 5.)])).child(card)
                 .when(focused, |n| n.child(visible_ring(c.accent, 9., 5.)))
@@ -512,8 +514,7 @@ impl Desk {
             }));
         if list { self.bar_button(item, key, cx) }
         else { item.hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(move |s, over: &bool, _, cx| {
-            s.shelf_effects.hover(ix, entry, crate::View::Grid, *over);
-            cx.notify();
+            if s.shelf_effects.hover(ix, entry, crate::View::Grid, *over) { cx.notify(); }
         })) }
     }
 

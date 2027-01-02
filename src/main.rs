@@ -35,6 +35,7 @@ mod import;
 mod profile;
 mod settings;
 mod preferences;
+mod custom_media;
 mod interface;
 mod launch;
 mod snapshot;
@@ -607,7 +608,7 @@ impl Desk {
         };
         view.install_places();
         view.restore_archive_options();
-        view.restore_preferences();
+        view.restore_preferences(cx);
         view.restore_tab();
         view.schedule_volumes(window,cx);
         view.today();
@@ -1051,19 +1052,21 @@ impl Desk {
         self.install_places();
         self.schedule_volumes(w,cx);
         self.restore_archive_options();
-        self.restore_preferences();
+        self.restore_preferences(cx);
         if startup {self.restore_tab();}
         self.today();
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
         self.restore_display(w, cx);
+        let origin = outcome.move_origin.and_then(|path| {
+            self.lib.directory(&path).or_else(|| self.attach_directory(&path)).map(Route::Folder)
+        });
         let previous = trail.and_then(|v| v.apply(&mut self.browser, &self.lib));
-        let folder = |path| settings::Location::Folder(path).resolve(&self.lib);
-        let destination = outcome.destination.and_then(folder);
-        if let (Some(from), Some(to)) = (previous, destination) && from != to {
+        let destination = outcome.destination.and_then(|path| settings::Location::Folder(path).resolve(&self.lib));
+        let from = origin.or(previous);
+        if let (Some(from), Some(to)) = (from, destination) && from != to {
             self.browser.push_history(from);
         }
-        let to = added.map(Route::Folder).or(destination).or(previous)
-            .or_else(|| outcome.fallback.and_then(folder)).unwrap_or(saved);
+        let to = added.map(Route::Folder).or(destination).or(from).unwrap_or(saved);
         self.tree_scroll = UniformListScrollHandle::new();
         self.tree_cursor = None;
         self.visit(to, navigation::Arrival::History, w, cx);

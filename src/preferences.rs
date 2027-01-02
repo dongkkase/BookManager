@@ -2,6 +2,7 @@
 //! acknowledges only the submitted snapshot, never edits made afterwards.
 use super::*;
 use crate::work::sound;
+use crate::custom_media::{self, Kind};
 use anyhow::Result;
 
 mod values;
@@ -11,8 +12,10 @@ use question::Question;
 mod form;
 mod credentials;
 use credentials::Secret;
+pub(crate) use credentials::StoredCredentials;
 mod processing;
 mod general;
+mod media;
 pub(crate) use processing::Slider;
 mod keys;
 mod choices;
@@ -56,6 +59,7 @@ enum List {
     Scale,
     Motion,
     Sound,
+    Loading,
     Format,
     Compression,
     Search(services::Choice),
@@ -64,6 +68,7 @@ enum List {
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PrefAction {
     Credential(Secret),Reveal(Secret),Erase(Secret),
+    Upload(Kind), Random(Kind), Source(usize),
     Show(List),ComicSound,Play,Data,Native,Library,Folder(library::Action),ViewerPath(usize),Viewer(usize),ClearViewer(usize),Association(associations::Action),Service(services::Action),Speech(speech::Action),
     Errors,Usage,AuthorLookup,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
@@ -109,6 +114,9 @@ pub(crate) struct Panel {
     form:form::Layout,
     choices: ScrollHandle,
     popup: std::cell::RefCell<Option<choices::Popup>>,
+    media: media::Draft,
+    session_media: Option<std::sync::Arc<tempfile::TempDir>>,
+    last_chime: std::cell::Cell<Option<usize>>,
     preview:Option<sound::Preview>,
     saved:Values,
     draft:Values,
@@ -122,7 +130,7 @@ impl Panel {
             || self.search.as_ref().is_some_and(services::State::dirty) || self.speech.dirty()
     }
     fn interactive(&self)->bool {
-        self.ready && self.question.is_none() && !self.saving && !self.choosing_viewer && !self.loading
+        self.ready && self.question.is_none() && !self.saving && self.media.busy.is_none() && !self.choosing_viewer && !self.loading
             && !self.search.as_ref().is_some_and(services::State::active) && self.speech.confirm.is_none() && !self.speech.choosing
             && !self.associations.busy() && !self.folders.as_ref().is_some_and(library::State::busy)
     }
@@ -167,7 +175,12 @@ impl Panel {
         match self.page {
             0=>{
                 let mut all=vec![Show(List::Language),Show(List::Font),Show(List::Scale),Show(List::Motion),ComicSound,Play];
-                if self.draft.archive.play_sound {all.push(Show(List::Sound));}
+                if self.draft.archive.play_sound {
+                    all.extend([Upload(Kind::Sound), Show(List::Sound), Random(Kind::Sound)]);
+                }
+                all.extend(media::sources(Kind::Sound).map(Source));
+                all.extend([Upload(Kind::Image), Show(List::Loading), Random(Kind::Image)]);
+                all.extend(media::sources(Kind::Image).map(Source));
                 all.push(Data);
                 all
             }
@@ -208,7 +221,10 @@ impl Panel {
             List::Language=>interface::LANGUAGES.iter().map(|v|v.1).collect(),
             List::Scale=>vec!["80%","85%","90%","95%","100%","105%","110%","115%","120%","125%","130%","135%","140%","145%","150%","155%"],
             List::Motion=>vec!["시스템 설정 따르기","애니메이션 켜기","동작 줄이기"],
-            List::Sound=>sound::SOUNDS.iter().map(|v|v.0).collect(),
+            List::Sound=>sound::SOUNDS.iter().map(|v|v.0)
+                .chain(self.draft.completion_sounds.items.iter().map(|item| item.name.as_str())).collect(),
+            List::Loading=>std::iter::once(interface::tr("레인보우캣"))
+                .chain(self.draft.loading_images.items.iter().map(|item| item.name.as_str())).collect(),
             List::Format=>vec!["변경없음","zip","cbz","cbr","7z"],
             List::Compression=>vec!["자동 (추천)","빠름","최대 압축"],
         }
@@ -221,7 +237,9 @@ impl Panel {
             List::Language=>Some(interface::language(&self.draft.language)),
             List::Scale=>Some(((self.draft.font_scale.clamp(80,155)-80)/5) as usize),
             List::Motion=>general::MODES.iter().position(|&mode|mode==self.draft.motion()),
-            List::Sound=>sound::SOUNDS.iter().position(|v|v.0==a.sound),
+            List::Sound=>self.draft.completion_sounds.index().map(|i| i + sound::SOUNDS.len())
+                .or_else(|| sound::SOUNDS.iter().position(|v|v.0==a.sound)),
+            List::Loading=>self.draft.loading_images.index().map(|i| i + 1),
             List::Format=>work::renamer::FORMATS.iter().position(|&v|v==a.format),
             List::Compression=>work::renamer::MODES.iter().position(|&v|v==a.compression),
         }.unwrap_or_default()
@@ -242,7 +260,17 @@ impl Panel {
             }
             List::Scale=>self.draft.font_scale=80+index as u16*5,
             List::Motion=>self.draft.choose_motion(general::MODES[index]),
-            List::Sound=>a.sound=sound::SOUNDS[index].0.into(),
+            List::Sound=>{
+                let sounds = &mut self.draft.completion_sounds;
+                if let Some((name, _)) = sound::SOUNDS.get(index) {
+                    a.sound = (*name).into();
+                    sounds.selected = None;
+                } else {
+                    sounds.selected = Some(sounds.items[index - sound::SOUNDS.len()].id.clone());
+                }
+            }
+            List::Loading=>self.draft.loading_images.selected = index.checked_sub(1)
+                .map(|i| self.draft.loading_images.items[i].id.clone()),
             List::Format=>a.format=work::renamer::FORMATS[index].to_owned(),
             List::Compression=>a.compression=work::renamer::MODES[index].to_owned(),
         }
@@ -267,10 +295,10 @@ impl Desk {
         let p = &self.prefs;
         // The panel requests the first model check during render. A probe can
         // run one frame earlier, before the background worker is registered.
-        p.saving || p.opened && (p.loading || p.associations.busy() || p.ready && p.page == 5 && p.speech.checking())
+        p.saving || p.opened && (p.media.busy.is_some() || p.loading || p.associations.busy() || p.ready && p.page == 5 && p.speech.checking())
     }
 
-    pub(crate) fn restore_preferences(&mut self){
+    pub(crate) fn restore_preferences(&mut self, cx: &mut Context<Self>){
         if self.prefs.opened || self.prefs.saving {return;}
         let mut current=self.lib.snapshot.as_ref().and_then(|s|s.display.browse.panel_options.as_ref())
             .or(self.workspace.native_preferences.as_ref()).cloned().unwrap_or_default();
@@ -280,12 +308,20 @@ impl Desk {
             // An imported snapshot cannot select the renderer for this installation.
             current.hardware_acceleration=self.workspace.native_preferences.as_ref()
                 .is_none_or(|v|v.hardware_acceleration);
+            // An imported snapshot does not own this profile's managed files.
+            current.loading_images = self.workspace.native_preferences.as_ref()
+                .map(|v| v.loading_images.clone()).unwrap_or_default();
+            current.completion_sounds = self.workspace.native_preferences.as_ref()
+                .map(|v| v.completion_sounds.clone()).unwrap_or_default();
             // An imported snapshot cannot nominate programs to execute.
             current.viewer_paths=self.workspace.native_preferences.as_ref()
                 .map(|v|v.viewer_paths.clone()).unwrap_or_default();
         }
         if self.lib.shared.is_some() || self.workspace.use_folders{telemetry::restore(&current);}
         self.workspace.bind_motion(&mut current);
+        self.prefs.data = self.lib.shared.as_ref().map(|link| link.data_folder().to_owned()).unwrap_or_else(profile::root);
+        if self.lib.shared.is_some() { self.prefs.session_media = None; }
+        custom_media::loading::configure(&current.loading_images, self.prefs.media_root(), cx);
         self.prefs.saved=current.clone();
         self.prefs.draft=current;
         if self.lib.snapshot.is_none(){self.apply_archive_preferences(&self.prefs.saved.archive.clone());}
@@ -327,7 +363,8 @@ impl Desk {
         let next=Panel{opened:true,revision,previous_focus:w.focused(cx),focus:Focus::Dialog,
             clearing_search_cache: self.prefs.clearing_search_cache,
             keyboard_nav:w.last_input_was_keyboard(),saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
-            author_lookup_available:self.can_automate_authors(),data:profile::root(),..Default::default()};
+            author_lookup_available:self.can_automate_authors(),data:self.prefs.data.clone(),
+            session_media:self.prefs.session_media.clone(),last_chime:self.prefs.last_chime.clone(),..Default::default()};
         #[cfg(feature="visual-checks")]
         let next={
             let mut panel=next;
@@ -346,6 +383,8 @@ impl Desk {
         let p=&mut self.prefs;
         p.revision=p.revision.wrapping_add(1);
         p.waiting_archive=waiting;
+        p.media=Default::default();
+        p.preview=None;
         p.question=None;
         p.opening_folder=None;
         p.preview_language=false;
@@ -383,7 +422,7 @@ impl Desk {
                         let mut config=page.general;
                         p.search=Some(services::State::new(page.search,cx));
                         p.speech.editor=Some(crate::shared::voice::Draft::new(page.voice));
-                        p.secrets=credentials::Fields::new(cx);
+                        p.secrets=credentials::Fields::new(page.credentials, cx);
                         s.workspace.bind_motion(&mut config);
                         let motion=config.motion();
                         p.folders=Some(library::State::new(folders,cx));
@@ -391,6 +430,7 @@ impl Desk {
                         p.saved=config.clone();
                         p.draft=config;
                         p.data=data;
+                        custom_media::loading::configure(&p.saved.loading_images, &p.data, cx);
                         p.fonts_for_panel(cx);
                         p.ready=true;
                         s.publish_motion(motion,cx);
@@ -421,7 +461,7 @@ impl Desk {
         if !self.prefs.opened {return;}
         self.prefs.sync_choices(w, self.automated);
         self.prefs.measure_navigation(w);
-        self.prefs.prepare_credentials(cx);
+        self.prefs.prepare_credentials(w, cx);
         if let Some(state)=&mut self.prefs.folders {state.animation(self.prefs.page==2,w,cx);}
         self.prefs.prepare_viewer_paths(w,cx);
         self.ensure_associations(cx);
@@ -450,6 +490,7 @@ impl Desk {
             self.prefs.speech=Default::default();
             self.prefs.secrets=Default::default();
             self.prefs.preview=None;
+            self.prefs.media=Default::default();
             self.prefs.draft=self.prefs.saved.clone();
         }
     }
@@ -465,6 +506,7 @@ impl Desk {
         p.speech=Default::default();
         p.secrets=Default::default();
         p.preview=None;
+        p.media=Default::default();
         p.draft=p.saved.clone();
         self.menu=Menu::None;
         let previous=p.previous_focus.take();
@@ -534,7 +576,7 @@ impl Desk {
                             if submitted.search.invalidates_cache() {crate::providers::clear();}
                             state.acknowledge(&submitted.search,page.search.clone(),w,cx);
                             s.prefs.speech.editor=Some(crate::shared::voice::Draft::new(page.voice));
-                            s.prefs.saved_credentials(w,cx);
+                            s.prefs.saved_credentials(page.credentials, w, cx);
                             s.adopt_search_preferences(page.search);
                         }
                         if let Some(rows)=after {
@@ -578,9 +620,13 @@ impl Desk {
                 let restart=startup::graphics::restart(saved.hardware_acceleration);
                 let reset=submitted.requires_reset(&p.saved) && saved.requires_reset(&p.saved);
                 p.draft=Values::reconcile(&saved,&submitted,&p.draft).unwrap_or_else(|_|p.draft.clone());
+                let root = p.media_root().to_owned();
+                let cleaned = p.media.applied(&root, &p.saved, &submitted, &saved);
+                custom_media::loading::configure(&saved.loading_images, &root, cx);
                 p.saved=saved.clone();
                 if p.opened {p.fonts_for_panel(cx);}
                 let mut status=vec![];
+                if !cleaned { status.push(interface::tr("설정은 저장했지만 일부 등록 파일을 삭제하지 못했습니다.")); }
                 if p.dirty() {status.push(interface::tr("저장 중 편집한 항목은 아직 적용 전입니다."));}
                 if restart {status.push(interface::tr("적용했습니다. 하드웨어 가속 변경은 다시 시작한 뒤 반영됩니다."));}
                 p.status = (!status.is_empty()).then(|| status.join(" "));
@@ -614,17 +660,19 @@ impl Desk {
 
     fn listen(&mut self){
         let p=&mut self.prefs;
+        p.media.audition = None;
         p.preview=None;
         if !self.automated && p.draft.archive.play_sound {
-            p.preview=Some(sound::preview(&p.draft.archive.sound));
+            p.preview=Some(sound::preview(&p.draft.archive.sound, p.chime(true)).0);
         }
     }
 
     fn accept_preference_choice(&mut self, list: List, index: usize) {
         let p = &mut self.prefs;
         p.typeahead = None;
-        if p.selected.take().is_some_and(|(open, _)| open == list) && p.index(list) != index {
-            self.preference_choose(list, index);
+        if p.selected.take().is_some_and(|(open, _)| open == list) {
+            if p.index(list) != index { self.preference_choose(list, index); }
+            else if list == List::Sound { self.listen(); }
         }
     }
 
@@ -648,6 +696,13 @@ impl Desk {
         let v=&mut p.draft;
         use PrefAction::*;
         match action {
+            Upload(kind) => { self.pick_media(kind, w, cx); return; }
+            Source(index) => { if !self.automated { cx.open_url(media::SITES[index].url); } return; }
+            Random(kind) => {
+                if p.saving || kind == Kind::Sound && !v.archive.play_sound { return; }
+                let set = v.collection_mut(kind);
+                set.random = !set.random;
+            }
             Show(List::Sound) if !v.archive.play_sound => return,
             Show(list) => { p.toggle_choices(list, w); return; }
             ComicSound => v.comic_button_sound = !v.comic_button_sound,

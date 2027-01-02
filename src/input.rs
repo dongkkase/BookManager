@@ -47,6 +47,12 @@ enum NumberMode {
     DecimalOrZero,
 }
 
+// An inline editor may be mounted after the pointer is already up.
+pub(crate) struct InputPress {
+    down: MouseDownEvent,
+    pub(crate) released: std::cell::Cell<Option<Point<Pixels>>>,
+}
+
 pub struct TextInput {
     focus_handle: FocusHandle,
     history: history::History,
@@ -73,7 +79,8 @@ pub struct TextInput {
     integer_limit: Option<usize>,
     pub(crate) inherit_line_height: bool,
     window_fonts: bool,
-    drag: Option<SelectionDrag>,
+    drag: Option<(SelectionDrag, Point<Pixels>)>,
+    pending_press: Option<std::rc::Rc<InputPress>>,
 }
 
 impl NumberMode {
@@ -337,7 +344,7 @@ impl TextInput {
             // the pressed digit, just as in an already focused field.
             let at = self.pointer_index(event.position, false);
             self.highlight_all(window, cx);
-            self.drag = Some(SelectionDrag::new(1, at, at));
+            self.drag = Some((SelectionDrag::new(1, at, at), event.position));
             return;
         }
         window.request_virtual_keyboard();
@@ -346,7 +353,7 @@ impl TextInput {
             let whole_line = event.click_count >= 3 || self.masked;
             let selected = if whole_line { selection::paragraph(&self.content, at) }
                 else { word_range(&self.content, at) };
-            self.drag = Some(SelectionDrag::new(if whole_line { 3 } else { 2 }, selected.start, selected.end));
+            self.drag = Some((SelectionDrag::new(if whole_line { 3 } else { 2 }, selected.start, selected.end), event.position));
             self.selected_range = selected;
             self.selection_reversed = false;
             self.selection_changed(window, cx);
@@ -358,11 +365,16 @@ impl TextInput {
                 self.move_to(at, window, cx);
             }
             let anchor = if self.selection_reversed { self.selected_range.end } else { self.selected_range.start };
-            self.drag = Some(SelectionDrag::new(1, anchor, at));
+            self.drag = Some((SelectionDrag::new(1, anchor, at), event.position));
         }
     }
 
-    fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, _: &mut Context<Self>) {
+    fn on_mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Fast movements can be coalesced into the release event. Keep a
+        // stationary click's existing word, number or picker selection.
+        if let Some((_, origin)) = self.drag && origin != event.position {
+            self.extend_drag(event.position, window, cx);
+        }
         self.drag = None;
     }
 
@@ -387,7 +399,7 @@ impl TextInput {
     }
 
     fn extend_drag(&mut self, position: Point<Pixels>, window: &Window, cx: &mut Context<Self>) {
-        let Some(drag) = self.drag else { return; };
+        let Some((drag, _)) = self.drag else { return; };
         let at = self.pointer_index(position, drag.clicks >= 2);
         let target = match drag.clicks {
             1 => at..at,
@@ -482,15 +494,30 @@ impl TextInput {
         } else {index}
     }
 
-    // A virtual row mounts the real editor on press. Use its own measured
-    // glyphs for both endpoints, even if the mouse was released in that frame.
-    pub(crate) fn begin_selection(&mut self, down: &MouseDownEvent, released: Option<Point<Pixels>>,
-        w: &mut Window, cx: &mut Context<Self>) {
-        if !self.focus_handle.is_focused(w) || self.marked_range.is_some()
-            || self.drag.is_some() || self.last_bounds.is_none() { return; }
+    pub(crate) fn defer_selection(&mut self, down: MouseDownEvent) -> std::rc::Rc<InputPress> {
+        let press = std::rc::Rc::new(InputPress { down, released: Default::default() });
+        self.pending_press = Some(press.clone());
+        press
+    }
+
+    // The padding canvas paints after the text. Wait until both the line
+    // and its full hit area are known before mapping either endpoint.
+    fn resolve_press(&self, w: &Window, cx: &mut Context<Self>) {
+        if self.pending_press.is_none() { return; }
+        let field = cx.weak_entity();
+        w.defer(cx, move |w, cx| {
+            let _ = field.update(cx, |input, cx| input.begin_selection(w, cx));
+        });
+    }
+
+    fn begin_selection(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(press) = self.pending_press.take() else { return; };
+        let down = &press.down;
+        let released = press.released.get();
+        if !self.focus_handle.is_focused(w) || self.marked_range.is_some() || self.drag.is_some() { return; }
         if self.selected_all() && down.click_count == 1 {
             let at = self.pointer_index(down.position, false);
-            self.drag = Some(SelectionDrag::new(1, at, at));
+            self.drag = Some((SelectionDrag::new(1, at, at), down.position));
         } else if self.selected_range == (0..0) || self.selected_all() {
             self.on_mouse_down(down,w,cx);
         } else { return; }
@@ -599,6 +626,7 @@ impl TextInput {
         self.padded_bounds = None;
         self.scroll_x = px(0.);
         self.drag = None;
+        self.pending_press = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -1032,11 +1060,12 @@ impl Element for TextElement {
             window.paint_quad(cursor);
         }
 
-        self.input.update(cx, |input, _cx| {
+        self.input.update(cx, |input, cx| {
             input.last_layout = Some(line);
             input.last_bounds = Some(bounds);
             input.padded_bounds = None;
             input.scroll_x = prepaint.scroll_x;
+            input.resolve_press(window, cx);
         });
     }
 }
@@ -1146,7 +1175,7 @@ impl TextInput {
             window_fonts: crate::interface::using_window_fonts(),
             slide: None, menu_search: false, clip_hint: false, folder_input: false, line_arrows: false, placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
-            last_bounds: None, padded_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, drag: None,
+            last_bounds: None, padded_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, drag: None, pending_press: None,
         }
     }
 
@@ -1213,6 +1242,14 @@ impl TextInput {
     pub(crate) fn selection_offsets(&self) -> [usize; 2] {
         let anchor = if self.selection_reversed { self.selected_range.end } else { self.selected_range.start };
         [self.offset_to_utf16(anchor), self.offset_to_utf16(self.cursor_offset())]
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn credential_display_matches(&self, visible: bool) -> bool {
+        if self.masked == visible || self.content.is_empty() { return false; }
+        let shown = self.displayed();
+        if visible { shown == self.content }
+        else { shown.chars().all(|c| c == '•') && shown.chars().count() == self.content.chars().count() }
     }
 
     #[cfg(feature = "visual-checks")]

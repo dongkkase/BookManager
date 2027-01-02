@@ -176,7 +176,7 @@ impl Panel {
             let loader = col().size_full().items_center().justify_center().pb(px(gap)).gap(px(gap))
                 .bg(rgb(self.c.bg))
                 .when(reduced, |n| n.child(icon("ReaderHeadphones", 36., self.c.muted)))
-                .when(!reduced, |n| n.child(img(crate::style::reader_loading_image()).size(px(106.)).id("audio-loading")))
+                .when(!reduced, |n| n.child(div().size(px(106.)).child(crate::custom_media::loading::Indicator("audio-loading"))))
                 .child(label("오디오북을 불러오는 중입니다.", 13., 400., self.c.muted).line_height(px(19.)));
             #[cfg(feature = "visual-checks")]
             let loader = loader.on_children_prepainted(probe::measure_loading);

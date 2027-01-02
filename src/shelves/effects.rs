@@ -10,6 +10,15 @@ struct Hover {
     brightness: f32,
 }
 
+impl Hover {
+    fn sample_cover(&mut self, on: bool, reduced: bool, now: Instant) {
+        if self.view == View::Grid {
+            self.offset = -2. * self.lift.reversible(on && !reduced, 300., reduced, now);
+        }
+        self.brightness = self.light.reversible(on, 120., reduced, now);
+    }
+}
+
 struct Highlight {
     entry: Entry,
     seen: bool,
@@ -70,15 +79,18 @@ impl Effects {
             *opacity = ease(ratio);
             true
         });
-        if !self.arrivals.is_empty() { w.request_animation_frame(); }
+        let mut animate = !self.arrivals.is_empty();
         self.items.retain(|&slot, item| {
             let on = self.hovered == Some((slot, item.entry));
-            item.offset = if item.view == View::Grid { -2. * item.lift.frame(on && !reduced, 300., reduced, w) } else { 0. };
-            item.brightness = if item.view == View::Table {
-                item.light.ease_out(on, 300., reduced, w)
-            } else { item.light.frame(on, 120., reduced, w) };
+            if item.view == View::Table {
+                item.brightness = item.light.ease_out(on, 300., reduced, w);
+            } else {
+                item.sample_cover(on, reduced, now);
+                animate |= item.lift.running() || item.light.running();
+            }
             on || item.lift.running() || item.light.running()
         });
+        if animate { w.request_animation_frame(); }
     }
 
     pub(crate) fn opacity(&self, id: usize) -> f32 {
@@ -108,20 +120,32 @@ impl Effects {
     }
 
     pub(crate) fn drag_hover(&mut self, hovered: Option<(usize, Entry)>, view: View) {
-        if let Some((ix, entry)) = hovered { self.hover(ix, entry, view, true); }
-        else { self.hovered = None; }
+        self.change_hover(hovered, view, Instant::now());
     }
 
-    pub(crate) fn hover(&mut self, slot: usize, entry: Entry, view: View, on: bool) {
-        if on {
-            self.hovered = Some((slot, entry));
-            if self.items.get(&slot).is_some_and(|item| item.entry == entry) { return; }
-            self.items.insert(slot, Hover {
-                entry, view, lift: Visibility::new(false), light: Visibility::new(false), offset: 0., brightness: 0.,
-            });
-        } else if self.hovered == Some((slot, entry)) {
-            self.hovered = None;
+    pub(crate) fn hover(&mut self, slot: usize, entry: Entry, view: View, on: bool) -> bool {
+        if !on && self.hovered != Some((slot, entry)) { return false; }
+        self.change_hover(on.then_some((slot, entry)), view, Instant::now())
+    }
+
+    fn change_hover(&mut self, next: Option<(usize, Entry)>, view: View, now: Instant) -> bool {
+        if self.hovered == next { return false; }
+        // Reverse at the pointer event, not one redraw later. Both the
+        // departing and arriving cards use the same instant.
+        if let Some((ix, _)) = self.hovered && let Some(item) = self.items.get_mut(&ix)
+            && item.view != View::Table {
+            item.sample_cover(false, false, now);
         }
+        self.hovered = next;
+        if let Some((ix, entry)) = next {
+            let fresh = || Hover {
+                entry, view, lift: Visibility::new(false), light: Visibility::new(false), offset: 0., brightness: 0.,
+            };
+            let item = self.items.entry(ix).or_insert_with(fresh);
+            if item.entry != entry || item.view != view { *item = fresh(); }
+            if view != View::Table { item.sample_cover(true, false, now); }
+        }
+        true
     }
 
     pub(crate) fn values(&self, slot: usize, entry: Entry) -> (f32, f32) {
@@ -135,40 +159,45 @@ pub(super) fn bright(color: u32, amount: f32) -> u32 {
     channel(0) | channel(8) | channel(16)
 }
 
-impl Desk {
-    pub(super) fn shelf_image(&self, image: Picture, light: f32, size: [f32; 2], radius: f32, fit: fn() -> ObjectFit) -> Div {
-        let [width, height] = size;
-        let frame = div().relative().flex_none().w(px(width)).h(px(height)).rounded(px(radius)).overflow_hidden();
-        let layer = |source| img(source).size_full().object_fit(fit()).rounded(px(radius));
-        if light > 0. && let Some(highlight) = self.thumbnails.highlight(&image) {
-            if light >= 1. { return frame.child(layer(highlight)); }
-            return frame.child(layer(image)).child(layer(highlight).absolute().top_0().left_0().opacity(light));
-        }
-        frame.child(layer(image))
-    }
-
-    pub(super) fn shelf_photo(&self, id: usize, width: f32, height: f32, radius: f32, light: f32) -> Div {
-        if light > 0. && let Some(source) = self.picture_for(id) {
-            let image = self.thumbnails.fit(source, width, height, false);
-            return self.shelf_image(image, light, [width, height], radius, || ObjectFit::Cover);
-        }
-        self.book_cover(id, width, height, radius)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Effects, Entry, View};
 
     #[test]
+    fn fast_pointer_reversals_keep_the_current_position_and_shorten_the_return() {
+        use std::time::{Duration, Instant};
+        let mut fx = Effects::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let file = Some((0, Entry::Book(2)));
+        let folder = Some((1, Entry::Folder(3)));
+        fx.change_hover(file, View::Grid, at(0));
+        fx.change_hover(folder, View::Grid, at(60));
+        let (y, light) = fx.values(0, Entry::Book(2));
+        assert!(y < -0.5 && y > -0.7 && light > 0.8 && light < 0.81);
+        fx.change_hover(file, View::Grid, at(85));
+        let (return_y, return_light) = fx.values(0, Entry::Book(2));
+        assert!(return_y > y && return_y < 0. && return_light > 0. && return_light < light);
+        let previous = fx.items.get_mut(&1).unwrap();
+        previous.sample_cover(false, false, at(130));
+        assert_eq!((previous.offset, previous.brightness), (0., 0.));
+        let active = fx.items.get_mut(&0).unwrap();
+        active.sample_cover(true, false, at(390));
+        assert_eq!((active.offset, active.brightness), (-2., 1.));
+        active.sample_cover(true, true, at(391));
+        assert_eq!((active.offset, active.brightness), (0., 1.));
+    }
+
+    #[test]
     fn a_reused_virtual_row_never_keeps_another_books_hover() {
         let mut fx = Effects::default();
-        fx.hover(0, Entry::Book(2), View::Grid, true);
-        fx.items.get_mut(&0).unwrap().offset = -1.;
-        fx.hover(1, Entry::Folder(3), View::Grid, true);
+        let start = std::time::Instant::now();
+        fx.change_hover(Some((0, Entry::Book(2))), View::Grid, start);
+        fx.change_hover(Some((1, Entry::Folder(3))), View::Grid, start + std::time::Duration::from_millis(300));
         fx.hover(0, Entry::Book(2), View::Grid, false);
         assert_eq!(fx.hovered, Some((1, Entry::Folder(3))));
-        assert_eq!(fx.values(0, Entry::Book(2)), (-1., 0.));
+        assert!(!fx.hover(1, Entry::Folder(3), View::Grid, true));
+        assert_eq!(fx.values(0, Entry::Book(2)), (-2., 1.));
         assert_eq!(fx.values(0, Entry::Book(7)), (0., 0.));
         fx.clear_hover();
         assert!(fx.items.is_empty());

@@ -74,7 +74,19 @@ pub fn write(path:&Path,dest:&Path,fields:&Fields,before:&Fields,cover:Option<&s
     }
     let mut adjustment=None;
     match media {
-        Media::Comic=>comic::write(path,dest,&patch)?,
+        Media::Comic => {
+            // The old ComicZip writer stored UTC to whole seconds without a
+            // suffix. These are save timestamps, independent of publication.
+            let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+            let added = get(before, "added").trim();
+            // Use the legacy spelling on save even if the original tag
+            // was lowercase, keeping its date and attributes.
+            patch.insert("added", if added.is_empty() || added.eq_ignore_ascii_case("null") {
+                now.clone()
+            } else { added.to_owned() });
+            patch.insert("modified", now);
+            comic::write(path, dest, &patch)?;
+        }
         Media::Book=>adjustment=epub::write(path,dest,fields,&patch,cover)?,
         Media::Pdf=>document::write(path,dest,fields,&patch)?,
         Media::Audio=>super::sound::write(path,dest,fields,&patch,cover)?,

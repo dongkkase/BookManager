@@ -28,6 +28,11 @@ impl Desk {
             "append":v.policy().prepend,"canAppend":v.capability.append,"numbered":v.policy().renumber,"backup":v.options.backup,
             "range":self.art_search_range(),"hits":v.search.stats(),"size":v.new.content.as_ref().map(|(v,_)|v.dimensions()),"view":[v.old.content.is_some(),v.new.content.is_some()],"gallery":v.gallery.items.len(),
             "results":v.report.as_ref().map(|r|[r.saved,r.failed,r.skipped])});
+        report["innerName"] = match v.current_origin() {
+            Some(Origin::Archive(path, name)) if v.current.as_ref().is_some_and(|book| &book.path == path) => name.as_str().into(),
+            _ => serde_json::Value::Null,
+        };
+        report["suggestedOnly"] = v.new.automatic().into();
         report["searchCount"] = v.search_count.into();
         report["engine"] = v.search.engine.name().into();
         report["api"] = v.source().name().into();
@@ -121,7 +126,8 @@ impl Desk {
                 }
             }
             "organize-tool-first"=>self.tool_select_file(0,true,w,cx),
-            "organize-tool-gallery"=>self.tool_gallery(0,w,cx),
+            "organize-tool-gallery"=>self.art_tab(2,w,cx),
+            "organize-tool-art-clear-choice" => self.clear_tool_image(w, cx),
             "organize-tool-append"=>{
                 self.work.tools.covers.options.prepend=true;
                 self.work.tools.covers.options.renumber=true;

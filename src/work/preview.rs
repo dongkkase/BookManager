@@ -90,7 +90,7 @@ fn read(target:&Target,p:&Progress)->anyhow::Result<(Picture, Option<Picture>)> 
     let image=bitmap::decode(&data)?;
     check()?;
     anyhow::ensure!(!p.stopped());
-    let raster = image.thumbnail(600,860).into_rgba8();
+    let raster = leaf::thumbnail::fit_cover(image, (600, 860)).into_rgba8();
     let shadow = shadow_mask(&raster).map(art::texture);
     Ok((art::texture(raster), shadow))
 }

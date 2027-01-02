@@ -89,6 +89,27 @@ fn comet(name:&str)->Option<Key> {
     }
 }
 
+// Older ComicZip versions could append the history a second time. These
+// extension fields describe the lifetime of the same book, unlike two titles
+// or scores. Choose the same nodes when reading and rewriting the record.
+fn history<'a, 'input>(root: roxmltree::Node<'a, 'input>) -> BTreeMap<Key, roxmltree::Node<'a, 'input>> {
+    let mut dates = BTreeMap::new();
+    for node in root.children().filter(|n| n.is_element() && n.tag_name().namespace() == root.tag_name().namespace()) {
+        let name = node.tag_name().name();
+        let Some(key) = ["added", "modified"].into_iter().find(|&k| name.eq_ignore_ascii_case(Media::Comic.legacy(k))) else { continue; };
+        let text = node.text().unwrap_or_default().trim();
+        if text.is_empty() || text.eq_ignore_ascii_case("null") { continue; }
+        let time = chrono::DateTime::parse_from_rfc3339(text).ok().map(|t| t.naive_utc())
+            .or_else(|| chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S%.f").ok())
+            .or_else(|| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?.and_hms_opt(0, 0, 0));
+        let current = dates.entry(key).or_insert((time, node));
+        if let Some(time) = time && current.0.is_none_or(|old| if key == "added" { time < old } else { time > old }) {
+            *current = (Some(time), node);
+        }
+    }
+    dates.into_iter().map(|(key, (_, node))| (key, node)).collect()
+}
+
 pub fn parse(xml:&str)->Result<Fields> {
     read(xml, false)
 }
@@ -105,11 +126,13 @@ fn read(xml: &str, catalogue: bool) -> Result<Fields> {
     let name=root.tag_name().name().to_ascii_lowercase();
     ensure!(matches!(name.as_str(),"comicinfo"|"comicbook"|"comet"),"지원하지 않는 만화 정보 XML입니다.");
     let other=name=="comet";
+    let dates = history(root);
     let mut seen=HashSet::new();
     let mut fields=Fields::new();
     for node in root.children().filter(|n|n.is_element() && n.tag_name().namespace()==root.tag_name().namespace()) {
         let tag=node.tag_name().name().to_ascii_lowercase();
         let Some(k)=(if other {comet(&tag)} else if name=="comicbook" && tag=="isbn" {Some("isbn")} else {known(&tag)}) else {continue;};
+        if matches!(k, "added" | "modified") && dates.get(k) != Some(&node) { continue; }
         let repeated=other && matches!(k,"genre"|"characters"|"writer"|"penciller"|"inker"|"colorist"|"letterer"|"cover_artist"|"editor");
         if !seen.insert(tag.clone()) && !repeated {
             ensure!(catalogue && name == "comicinfo", "중복된 만화 정보 항목입니다. {tag}");
@@ -175,20 +198,22 @@ const ORDER:&[Key]=&["title","series","number","volume_count","volume","alternat
     "alternate_count","summary","notes","year","month","day","writer","penciller","inker","colorist",
     "letterer","cover_artist","editor","translator","publisher","imprint","genre","tags","web","page_count",
     "language","format","black_white","manga","characters","teams","locations","scan_info","story_arc",
-    "story_arc_number","series_group","age_rating","pages","rating","main_character","review","isbn"];
+    "story_arc_number","series_group","age_rating","pages","rating","main_character","review","isbn",
+    "added","modified"];
 
 pub fn change(xml:&str,patch:&Fields)->Result<String> {
     let doc=Document::parse(xml)?;
     let root=doc.root_element();
     ensure!(root.tag_name().name().eq_ignore_ascii_case("ComicInfo"),"ComicInfo.xml 형식을 확인하세요.");
-    let mut present=BTreeMap::new();
+    let mut present=history(root);
     let mut extra=Vec::new();
     for node in root.children() {
         let raw=&xml[node.range()];
         if node.is_element() && node.tag_name().namespace()==root.tag_name().namespace() {
             let name=node.tag_name().name();
             let key=if name.eq_ignore_ascii_case("Pages") {Some("pages")} else {known(name)};
-            if let Some(k)=key && !matches!(k,"added"|"modified") {
+            if let Some(k)=key {
+                if matches!(k, "added" | "modified") { continue; }
                 ensure!(present.insert(k,node).is_none(),"ComicInfo.xml에 중복된 {name} 항목이 있습니다.");
                 continue;
             }
@@ -260,6 +285,27 @@ mod tests {
         assert!(!fields.contains_key("writer"));
         let two = bad.replace("</ComicInfo>", "<CommunityRating>5</CommunityRating></ComicInfo>");
         assert!(!catalogue(&two)?.contains_key("rating"));
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_history_keeps_the_earliest_addition_and_latest_edit() -> Result<()> {
+        let xml = r#"<ComicInfo xmlns:x="urn:other"><Title>책</Title><x:ComicZipAddedDate>foreign</x:ComicZipAddedDate>
+            <ComicZipAddedDate note="old">2020-12-31 23:30:12</ComicZipAddedDate>
+            <comiczipaddeddate>2021-01-01T09:00:00+09:00</comiczipaddeddate>
+            <ComicZipAddedDate>NULL</ComicZipAddedDate><ComicZipAddedDate/>
+            <ComicZipModifiedDate>2021-02-01</ComicZipModifiedDate><ComicZipModifiedDate>2021-02-02 01:02:03</ComicZipModifiedDate>
+            <ComicZipModifiedDate>2021-02-02T09:02:03+09:00</ComicZipModifiedDate></ComicInfo>"#;
+        let fields = parse(xml)?;
+        assert_eq!(fields["added"], "2020-12-31 23:30:12");
+        assert_eq!(fields["modified"], "2021-02-02 01:02:03");
+        assert_eq!(catalogue(xml)?, fields);
+        let saved = change(xml, &Fields::new())?;
+        assert_eq!(parse(&saved)?, fields);
+        assert_eq!(saved.matches("<ComicZipAddedDate").count(), 1);
+        assert_eq!(saved.matches("<ComicZipModifiedDate").count(), 1);
+        assert!(saved.contains("note=\"old\"") && saved.contains("<x:ComicZipAddedDate>foreign</x:ComicZipAddedDate>"));
+        assert!(parse(&xml.replace("</Title>", "</Title><title>2</title>")).is_err());
         Ok(())
     }
 

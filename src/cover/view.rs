@@ -3,11 +3,6 @@ use super::*;
 const DIM: u32 = 0xeff5fd;
 const FRAME: u32 = 0xffffff38;
 
-fn image_at(image: Picture, x: f32, y: f32, width: f32, height: f32) -> Div {
-    div().absolute().left(px(x - width / 2.)).top(px(y - height / 2.)).w(px(width)).h(px(height))
-        .child(img(image).size_full().object_fit(ObjectFit::Fill))
-}
-
 fn status(g: &Gallery, width: f32, w: &Window) -> Div {
     let small = width <= 600.;
     let narrow = width <= 900.;
@@ -146,6 +141,7 @@ impl Desk {
             a as f32 / b.max(1) as f32
         }).unwrap_or(1.);
         let h = display_height(width, height, ratio);
+        g.fit_ambient(h, w, cx);
         let offset = if width <= 600. { 24. } else if width <= 900. { 15. } else { 12. };
         let (cx0, cy0) = (width / 2., height / 2. - offset);
         let (ox, oy, oh) = anchor
@@ -164,47 +160,31 @@ impl Desk {
         let tilt = !reduced && progress >= 1. && w.is_window_active() && w.is_window_hovered()
             && g.image.is_some() && g.closing.is_none();
         let input = local(w.mouse_position(), h);
-        let hit = local(w.mouse_position(), h * (1. + g.zoom.position[0] * 0.02));
-        let over = tilt && g.tilted.as_ref().map_or_else(
-            || hit.iter().all(|p| p.abs() <= 1.), |(_, projection)| projection.contains(hit));
+        let hit_height = h * (1. + g.zoom.position[0] * 0.02);
+        let over = tilt && projection::Projection::new(g.tilt.position)
+            .contains(local(w.mouse_position(), hit_height), hit_height * ratio, hit_height);
         let target = if over { input.map(|v| v.clamp(-1., 1.)) } else { [0., 0.] };
-        g.pointer(target, over, h, self.preview.version, w, cx);
+        g.pointer(target, over, w);
+        let pose = projection::Projection::new(if tilt { g.tilt.position } else { [0., 0.] });
         let zoom = if tilt { g.zoom.position[0] * 0.02 } else { 0. };
         let bh = interpolate(oh, h) * (1. + zoom);
         let bw = bh * ratio;
+        let has_image = g.image.is_some();
         let mut area = div().id("cover-preview").track_focus(&g.dialog).absolute().size_full().occlude().overflow_hidden()
             .on_mouse_move(cx.listener(|_, _, _, cx| cx.notify())).on_hover(cx.listener(|_, _, _, cx| cx.notify()))
             .child(div().absolute().size_full().id("cover-backdrop")
-                .child(style::backdrop(rgba(0x00000080), 10.))
-                .on_click(cx.listener(|s, _, w, cx| s.close_cover(w, cx))));
+                .child(style::content_backdrop(rgba(0x00000080), 10.)))
+            .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
+                if !has_image || !pose.contains(local(e.position(), bh), bw, bh) { s.close_cover(w, cx); }
+            }));
+        let center_point = point(px(x), px(y));
         if let Some(halo) = &g.halo {
-            area = area.child(image_at(halo.image.clone(), x, y, bw * 1.22 * halo.width, bh * 1.22 * halo.height).opacity(0.78));
+            area = area.child(pose.layer(halo.image.clone(), center_point,
+                bw * 1.22 * halo.width, bh * 1.22 * halo.height, true).opacity(0.78));
         }
         if let Some(image) = &g.image {
-            if tilt && let Some((tilted, projection)) = &g.tilted {
-                let projection = *projection;
-                area = area.child(image_at(tilted.clone(), x, y, bw * raster::PAD, bh * raster::PAD)
-                    .occlude().id("tilted-poster")
-                    .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
-                        if !projection.contains(local(e.position(), bh)) { s.close_cover(w, cx); }
-                    })));
-            } else {
-                let mut layers = css_shadow(0x03071375, 36., 52.);
-                layers[0].spread_radius = px(-12.);
-                layers.extend(css_shadow(0x03061550, 7., 20.));
-                layers[1].spread_radius = px(-3.);
-                let poster = div().absolute().left(px(x - bw / 2.)).top(px(y - bh / 2.))
-                    .w(px(bw)).h(px(bh)).rounded_l(px(6.)).rounded_r(px(11.)).occlude()
-                    .child(gpui::canvas(|_, _, _| (), move |frame, _, w, _| {
-                        let corners = gpui::Corners { top_left: px(6.), top_right: px(11.), bottom_left: px(6.), bottom_right: px(11.) };
-                        paint_outer_shadows(w, frame, frame, corners, &layers);
-                    }).absolute().size_full())
-                    .child(div().absolute().inset(px(-1.)).rounded_l(px(7.)).rounded_r(px(12.))
-                        .border_1().border_color(rgba(0xffffff2e)))
-                    .child(img(self.thumbnails.fit(image.clone(), h * ratio, h, true)).size_full().object_fit(ObjectFit::Contain)
-                        .rounded_l(px(6.)).rounded_r(px(11.)));
-                area = area.child(poster);
-            }
+            let picture = self.thumbnails.fit(image.clone(), h * ratio, h, true);
+            area = area.child(pose.layer(picture, center_point, bw, bh, false));
         } else if !g.loading {
             area = area.child(center().absolute().top(px(cy0 - 60.)).w_full().h(px(120.))
                 .child(label("미리볼 수 없는 이미지입니다.", 13., 400., 0xeeeeee).occlude()));

@@ -342,6 +342,7 @@ impl Desk {
         assert!(self.automated && self.menu==Menu::ImageEditor);
         let actions=match op {
             "organize-tool-edit-rotate"=>vec![Action::Show(Page::Size),Action::Transform(Transform::Turn)],
+            "organize-tool-edit-full" => vec![Action::Show(Page::Crop), Action::Full],
             "organize-tool-edit-wide" => vec![Action::Show(Page::Crop), Action::Ratio(5)],
             "organize-tool-edit-resize" => vec![Action::Show(Page::Size)],
             "organize-tool-edit-source" => vec![Action::Compare],

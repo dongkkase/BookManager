@@ -12,6 +12,10 @@ fn secret(j:&Value,i:usize)->&str {
 pub(crate) struct Credentials([Option<String>;2]);
 
 impl Credentials {
+    pub(crate) fn editor_keys(value: &Value) -> [String; 2] {
+        std::array::from_fn(|i| secret(value, i).to_owned())
+    }
+
     pub(super) fn from(j:&Value)->Self {
         Self(std::array::from_fn(|i|{
             let s=secret(j,i);

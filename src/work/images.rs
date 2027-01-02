@@ -105,13 +105,11 @@ impl Book {
         if internal { Candidate::from_entry(&bytes, expected) } else { candidate(expected, &bytes) }
     }
 
-    pub fn slice(&self,at:usize,job:&Progress)->Result<Gallery> {
-        self.check()?;
-        let mut archive=container::Archive::open(&self.path,job)?;
+    fn gallery_entries(&self, archive: &mut container::Archive, job: &Progress) -> Result<Vec<EpubImage>> {
         let images = if Media::of(&self.path) == Media::Book {
-            self.epub_entries(&archive)
+            self.epub_entries(archive)
         } else {
-            let mut images = comic_entries(&archive);
+            let mut images = comic_entries(archive);
             // Only offer vector pages the self-contained SVG renderer can
             // open. Keep raster decoding limited to the requested page.
             images.retain(|page| {
@@ -122,6 +120,26 @@ impl Book {
             ensure!(!job.stopped(), "내부 이미지 불러오기를 중단했습니다.");
             images
         };
+        Ok(images)
+    }
+
+    // The first gallery item and the book's declared cover can be different.
+    // Decode just one full image when the user selects a file in the queue.
+    pub fn first_image(&self, job: &Progress) -> Result<Option<(String, Candidate)>> {
+        self.check()?;
+        let mut archive = container::Archive::open(&self.path, job)?;
+        let Some(entry) = self.gallery_entries(&mut archive, job)?.into_iter().next() else { return Ok(None); };
+        if job.stopped() { return Ok(None); }
+        let bytes = archive.read(entry.index, 16 << 20)?;
+        let asset = candidate(&entry.name, &bytes)?;
+        self.check()?;
+        Ok(Some((entry.name, asset)))
+    }
+
+    pub fn slice(&self,at:usize,job:&Progress)->Result<Gallery> {
+        self.check()?;
+        let mut archive=container::Archive::open(&self.path,job)?;
+        let images = self.gallery_entries(&mut archive, job)?;
         let total = images.len();
         let start = at.min(total.saturating_sub(1) / PAGE) * PAGE;
         let mut items = Vec::new();
@@ -129,7 +147,8 @@ impl Book {
             ensure!(!job.stopped(),"내부 이미지 불러오기를 중단했습니다.");
             let preview=archive.read(index,16 << 20).and_then(|data| decode_page(&name, &data)).ok().map(|img|{
                 let (x,y)=img.dimensions();
-                (Artwork::new(art::texture(img.thumbnail(x.min(204), y.min(280)).into_rgba8())), x, y)
+                let cover = leaf::thumbnail::fit_cover(img, (204, 280));
+                (Artwork::new(art::texture(cover.into_rgba8())), x, y)
             });
             items.push(Entry { index, current, name, preview });
         }

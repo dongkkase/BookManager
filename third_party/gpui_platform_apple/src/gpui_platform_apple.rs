@@ -8,6 +8,8 @@
 // BookManager change: no Metal objects are created in software mode.
 #[path = "../../gpui_backdrop.rs"]
 pub mod backdrop;
+#[path = "../../gpui_card.rs"]
+pub mod card;
 mod software;
 pub use software::{set_software_rendering, software_rendering};
 mod dispatcher;

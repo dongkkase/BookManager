@@ -32,7 +32,7 @@ impl Panel {
         let first = if open { 0 } else if prefix == key { i + 1 } else { i };
         let values = self.titles(list);
         let found = (0..size).map(|offset| (first + offset) % size)
-            .find(|n| view::choice_name(list, values[*n]).to_lowercase().starts_with(&prefix));
+            .find(|n| list.display(*n, values[*n]).to_lowercase().starts_with(&prefix));
         self.typeahead = Some((now, prefix));
         found
     }
@@ -188,7 +188,9 @@ impl Desk {
             match k {
                 "escape" | "f4" => { p.selected = None; p.typeahead = None; return; }
                 "tab" => p.selected = None,
+                "space" if shift && list == List::Sound => { self.preview_chime(i, cx); return; }
                 "enter" | "space" => { self.accept_preference_choice(list, i); return; }
+                "delete" | "backspace" if list.uploads().is_some() => { p.delete_media(list, i); return; }
                 _=>{
                     if let Some(next)=p.choice_key(list,i,k) {
                         p.selected=Some((list,next));

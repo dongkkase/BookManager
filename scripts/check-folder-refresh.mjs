@@ -153,5 +153,43 @@ export async function checkFolderRefresh({ step, folder, db, library, epub }) {
     assert.equal(saved(first), statSync(epub).size);
     assert.equal(saved(destination), undefined);
     await key('dashboard');
+    await checkMoveHistory({ step, key, folder, library, epub });
     console.log('폴더 갱신 · 등록 전 목록·집계·검색, 경로 옆 새로고침과 F5, 선택 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
+}
+
+async function checkMoveHistory({ step, key, folder, library, epub }) {
+    const source = join(folder, 'working', 'move-source');
+    const incoming = join(source, 'Incoming');
+    mkdirSync(incoming, { recursive: true });
+    copyFileSync(epub, join(incoming, 'part.epub'));
+    const check = async name => {
+        const destination = join(folder, name);
+        const moved = await step('organize-files-move-apply');
+        assert.equal(moved.folderPath, destination);
+        assert.equal(moved.canGoBack, true);
+        assert.equal((await key('bar-nav-back')).folderPath, source);
+        assert.equal((await key('bar-nav-forward')).folderPath, destination);
+        assert.equal((await key('bar-nav-back')).folderPath, source);
+        await step('organize-key-undo');
+        await key('dashboard');
+    };
+    // The disk-only parent has no catalog ID after a fresh snapshot.
+    await key('move-source');
+    await key('context-folder');
+    await key('bar-context-move');
+    await check('Incoming');
+
+    // Moving an individual registered book must also retain its parent.
+    for (const name of ['move-one.epub', 'kept.txt']) {
+        const path = join(source, name);
+        if (name.endsWith('.epub')) copyFileSync(epub, path);
+        else writeFileSync(path, 'stay');
+        const {size, mtimeMs} = statSync(path);
+        await library.upsertFileInfo({path, size, mtime: mtimeMs, title: name});
+    }
+    await key('all');
+    await step('organize-rescan');
+    await key('move-source');
+    await step('organize-files-move-book');
+    await check('move-source');
 }

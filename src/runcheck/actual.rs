@@ -508,8 +508,11 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 | "organize-files-move-apply" | "organize-key-undo") {
                 state["notice"] = json!(s.status);
             }
-            if matches!(stage.as_str(), "organize-files-move-apply" | "organize-keys-bar-nav-back")
+            if matches!(stage.as_str(), "organize-files-move-apply" | "organize-keys-bar-nav-back"
+                | "organize-keys-bar-nav-forward" | "organize-keys-move-source" | "organize-keys-repeated-dates" | "organize-key-undo")
                 && let Route::Folder(id) = s.browser.route {
+                state["folderPath"] = json!(s.lib.folders[id].path);
+                state["canGoBack"] = json!(!s.browser.back.is_empty());
                 state["folderName"] = json!(s.lib.folders[id].path.file_name().and_then(|v| v.to_str()));
             }
             if report_cards {

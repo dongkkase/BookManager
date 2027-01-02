@@ -7,9 +7,25 @@ pub(super) struct Preview {
     pub notice:String,
     pub arrival: arrival::Arrival,
     signal:Progress,
+    first: Option<Origin>,
+    loading_first: bool,
 }
 
 impl Preview {
+    pub(super) fn automatic(&self) -> bool { self.first.is_some() || self.loading_first }
+
+    // A manual group choice can be decoding while the previous file's
+    // suggestion is still visible. Changing rows only retires the latter.
+    pub(super) fn clear_suggestion(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
+        if !self.automatic() { return; }
+        if self.busy && !self.loading_first {
+            self.first = None;
+            if let Some((_, picture)) = self.content.take() { picture.release(w, cx); }
+        } else {
+            self.clear(w, cx);
+        }
+    }
+
     pub fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         self.signal.cancel();
         self.arrival.clear(w, cx);
@@ -48,12 +64,30 @@ pub(super) fn existing(book:&Book,cover:Option<&Path>)->Result<Option<Candidate>
 }
 
 impl Editor {
+    pub(super) fn current_origin(&self) -> Option<&Origin> {
+        self.new.first.as_ref().or_else(|| self.scope.as_ref().and_then(|scope| self.origins.get(scope)))
+    }
+
     pub(super) fn preview(&self,new:bool)->&Preview {if new {&self.new} else {&self.old}}
 
     fn preview_mut(&mut self,new:bool)->&mut Preview {if new {&mut self.new} else {&mut self.old}}
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Load { Original, Restore, Choose, First }
+
 impl Desk {
+    pub(super) fn preview_first_image(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let t = &self.work.tools.covers;
+        let Some(book) = t.current.clone() else { return; };
+        if t.new.busy || t.new.content.is_some() || t.group_selected || t.report.is_some()
+            || !matches!(Media::of(&book.path), Media::Comic | Media::Book)
+            || t.scope.as_ref().is_none_or(|scope| t.candidates.contains_key(scope)) { return; }
+        self.prepare_cover_preview(Load::First, false, move |job| {
+            Ok(book.first_image(job)?.map(|(name, image)| (image, Some(Origin::Archive(book.path, name)))))
+        }, w, cx);
+    }
+
     pub(super) fn load_tool_image(&mut self,new:bool,origin:Option<Origin>,
         operation:impl FnOnce(&AtomicBool)->Result<Option<Candidate>>+Send+'static,w:&mut Window,cx:&mut Context<Self>) {
         let animate = matches!(origin, Some(Origin::Local | Origin::Web(_)));
@@ -62,8 +96,18 @@ impl Desk {
 
     fn preview_operation(&mut self, new: bool, origin: Option<Origin>, animate: bool,
         operation: impl FnOnce(&AtomicBool) -> Result<Option<Candidate>> + Send + 'static, w: &mut Window, cx: &mut Context<Self>) {
+        let load = if origin.is_some() { Load::Choose } else if new { Load::Restore } else { Load::Original };
+        self.prepare_cover_preview(load, animate, move |job| {
+            Ok(operation(job.flag())?.map(|image| (image, origin)))
+        }, w, cx);
+    }
+
+    fn prepare_cover_preview(&mut self, load: Load, animate: bool,
+        operation: impl FnOnce(&Progress) -> Result<Option<(Candidate, Option<Origin>)>> + Send + 'static,
+        w: &mut Window, cx: &mut Context<Self>) {
         let editor=&mut self.work.tools.covers;
-        let chosen = origin.is_some();
+        let new = load != Load::Original;
+        let chosen = matches!(load, Load::Choose | Load::First);
         if chosen && editor.report.is_some() { return; }
         let Some(scope)=editor.scope.clone() else {return;};
         let Some(book)=editor.current.clone() else {return;};
@@ -72,21 +116,22 @@ impl Desk {
         preview.signal.cancel();
         preview.signal=Progress::default();
         preview.busy=true;
+        preview.loading_first = load == Load::First;
         preview.notice.clear();
         let progress=preview.signal.clone();
         let guard=progress.clone();
         let executor=cx.background_executor().clone();
         let worker=cx.background_spawn(async move {
             if !chosen {executor.timer(Duration::from_millis(80)).await;}
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Option<(Candidate,Artwork)>>{
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<_> {
                 if progress.stopped() {return Ok(None);}
                 if !new {book.check()?;}
-                let Some(asset)=operation(progress.flag())? else {return Ok(None);};
+                let Some((asset, origin)) = operation(&progress)? else { return Ok(None); };
                 if progress.stopped() {return Ok(None);}
                 let asset = if chosen { normalized_image(asset)? } else { asset };
                 let image = Artwork::new(asset.preview()?);
                 if !new {book.check()?;}
-                Ok(Some((asset,image)))
+                Ok(Some(((asset,image), origin)))
             })).unwrap_or_else(|_|Err(anyhow::anyhow!("표지를 읽지 못했습니다.")))
         });
         cx.spawn_in(w,async move |view,cx|{
@@ -94,14 +139,23 @@ impl Desk {
             let _=view.update_in(cx,|s,w,cx|{
                 if guard.stopped() {return;}
                 let editor=&mut s.work.tools.covers;
-                editor.preview_mut(new).busy=false;
+                let preview = editor.preview_mut(new);
+                preview.busy = false;
+                preview.loading_first = false;
                 match result {
-                    Ok(Some(pair))=>{
+                    Ok(Some((pair, origin)))=>{
                         if let Some(origin) = origin {
                             if editor.scope.as_ref()!=Some(&scope) {return;}
-                            editor.origins.insert(scope.clone(), origin);
-                            editor.candidates.insert(scope,pair.0.clone());
-                            editor.recount(&s.work.queues[SLOT]);
+                            if load == Load::First && editor.by_group {
+                                // Keep the active book editable without assigning its
+                                // first page to every checked volume in this folder.
+                                editor.new.first = Some(origin);
+                            } else {
+                                editor.new.first = None;
+                                editor.origins.insert(scope.clone(), origin);
+                                editor.candidates.insert(scope,pair.0.clone());
+                                editor.recount(&s.work.queues[SLOT]);
+                            }
                         }
                         let previous = editor.preview_mut(new).content.replace(pair);
                         if new && animate && !cx.global::<settings::Motion>().reduced(cx) {
@@ -109,6 +163,7 @@ impl Desk {
                         } else if let Some((_, old)) = previous { old.release(w, cx); }
                     }
                     Ok(None)=>{}
+                    Err(_) if load == Load::First => {}
                     Err(error) if chosen => {
                         let text = error.to_string();
                         s.message(interface::tr(&text).to_owned(), cx);
@@ -180,7 +235,7 @@ impl Desk {
         self.edit_picture(image.clone(),false,w,cx,move |s,asset,w,cx|{
             let editor=&s.work.tools.covers;
             if editor.current!=book || editor.scope!=target {s.message("편집 중 대상이 바뀌었습니다.",cx);return;}
-            let origin = target.as_ref().and_then(|v| editor.origins.get(v)).cloned().unwrap_or_default();
+            let origin = editor.current_origin().cloned().unwrap_or_default();
             s.preview_operation(true, Some(origin), false, move |_| Ok(Some(asset)), w, cx);
         });
     }
@@ -205,6 +260,7 @@ impl Desk {
             t.transfer.zone = None;
             t.search.suspend(w, cx);
             self.tool_gallery(0, w, cx);
+            self.preview_first_image(w, cx);
         } else { t.switch_search(tab == 1, w, cx); }
         cx.notify();
     }

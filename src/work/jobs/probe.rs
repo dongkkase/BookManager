@@ -42,7 +42,7 @@ impl Desk{
 
     pub(crate) fn job_probe(&self,cx:&App)->Value{
         let Some(job)=&self.work.job else{return Value::Null;};
-        let mut report = job.panel.read(cx).report();
+        let mut report = job.panel.read(cx).report(cx);
         report["versionLabel"] = Value::String(self.footer_version_label(cx));
         if let Some(status) = self.active_tag_progress(cx) {
             report["stage"] = Value::String(status.stage.to_owned());
@@ -103,6 +103,11 @@ impl Desk{
                 } else { "00 씨앗 여행 01권.cbz" };
                 job.signal.archive_file(name, 38, 100, false);
                 job.panel.update(cx, |panel, cx| panel.sync_probe(w, cx));
+            }
+            "move-photos" => {
+                let p = self.work.job.as_ref().unwrap().signal.clone();
+                p.library_move("서재 A".into(), 1);
+                self.move_preview_sample(p, cx);
             }
             "move-check" | "move-copy" | "move-verify" | "move-place" | "move-index" | "move-refresh" => {
                 let job = self.work.job.as_ref().unwrap();

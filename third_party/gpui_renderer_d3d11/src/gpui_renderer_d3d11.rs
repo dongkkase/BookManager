@@ -3,6 +3,8 @@
 
 #[path = "../../gpui_backdrop.rs"]
 pub mod backdrop;
+#[path = "../../gpui_card.rs"]
+pub mod card;
 mod directx_atlas;
 mod directx_devices;
 mod directx_renderer;

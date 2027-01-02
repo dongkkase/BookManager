@@ -182,9 +182,10 @@ impl Element for Area {
             let color=window.text_style().color;
             window.paint_quad(fill(Bounds::new(cursor,size(px(1.),px(layout.step))),color));
         }
-        self.input.update(cx,|input,_|{
-            input.last_bounds=Some(bounds);
-            input.paragraph=Some(layout.clone());
+        self.input.update(cx, |input, cx| {
+            input.last_bounds = Some(bounds);
+            input.paragraph = Some(layout.clone());
+            input.resolve_press(window, cx);
         });
     }
 }

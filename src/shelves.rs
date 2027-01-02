@@ -14,6 +14,14 @@ mod splitter;
 mod index;
 pub(crate) use disclosure::Disclosure;
 pub(crate) use effects::Effects;
+#[cfg(target_os = "macos")]
+pub(crate) use gpui_platform_apple::card::animate as animate_cover;
+#[cfg(target_os = "windows")]
+pub(crate) use gpui_renderer_d3d11::card::animate as animate_cover;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(crate) fn animate_cover(node: Div, lift: f32, _: f32, contents: impl FnOnce(Div) -> Div) -> Div {
+    contents(node.top(px(lift)))
+}
 pub(crate) use layout::row_gap;
 
 #[derive(Clone, Copy)]
@@ -522,8 +530,7 @@ impl Desk {
                 .cursor(item.cursor)
                 .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(move |s, over, _, cx| {
-                    if !s.marquee_active() {
-                        s.shelf_effects.hover(ix, entry, view, *over);
+                    if !s.marquee_active() && s.shelf_effects.hover(ix, entry, view, *over) {
                         cx.notify();
                     }
                 }))
@@ -570,7 +577,7 @@ impl Desk {
         if self.lib.local && !self.has_picture(id) {
             self.lit_art(width, height, false, light)
         } else {
-            let cover = self.shelf_photo(id, (width - 2.).max(1.), (height - 2.).max(1.), radius, light);
+            let cover = self.book_cover(id, (width - 2.).max(1.), (height - 2.).max(1.), radius);
             div().flex_none().w(px(width)).h(px(height)).bg(rgb(self.c.bg)).border_1()
                 .child(cover.opacity(self.shelf_effects.opacity(id)))
         }
@@ -595,17 +602,18 @@ impl Desk {
             .when(!show_count, |n| n.bg(rgb(c.soft)));
         if let Some(id) = entry.book(&self.lib) {
             let b = &self.lib.books[id];
-            pic = pic.child(if show_count {
+            let jacket = if show_count {
                 self.shelf_jacket(id, width, height, light)
             } else if tile {
                 self.framed_cover(id, width, height, light, radius).rounded(px(radius))
-                    .border_color(rgb(effects::bright(c.line, light)))
+                    .border_color(rgb(c.line))
             } else if self.lib.local && !self.has_picture(id) {
                 self.lit_art(width, height, false, light)
                     .when(detail, |n| n.rounded(px(radius)).border_color(rgb(c.line)))
             } else {
-                self.shelf_photo(id, width, height, radius, light).opacity(self.shelf_effects.opacity(id))
-            });
+                self.book_cover(id, width, height, radius).opacity(self.shelf_effects.opacity(id))
+            };
+            pic = if tile { animate_cover(pic, 0., light, |p| p.child(jacket)) } else { pic.child(jacket) };
             if width >= 50. && !matches!(slot, CoverSlot::Table) {
                 let font = interface::size(11.);
                 let badge_height = (font + 6.).max(18.);
@@ -726,9 +734,9 @@ impl Desk {
                 .ellipsis(subtitle, leading(interface::size(11.), 1.36)).w_full());
         let item = col().w(px(cover)).h(px(step - row_gap(View::Grid))).flex_none().relative()
             .when(selected, |n| n.child(div().absolute().inset(px(-5.)).rounded(px(9.)).bg(rgb(c.tint))))
-            .child(col().relative().top(px(hover.0)).w_full()
-                .child(state.handle(picture, cx))
-                .child(state.handle(labels, cx)));
+            .child(animate_cover(col().relative().w_full(), hover.0, hover.1, |card| {
+                card.child(state.handle(picture, cx)).child(state.handle(labels, cx))
+            }));
         state.mark(item, c)
     }
 

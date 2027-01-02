@@ -68,7 +68,17 @@ export async function checkProviderPreferences({ run, source, config }) {
         assert.equal((await search('yes24')).active,true);
         await run('tab');
         assert.equal((await run('escape')).search.active,false);
-        assert.deepEqual((await run('search-catalog')).edits,[0,0]);
+        const stored = await run('search-catalog');
+        assert.deepEqual(stored.edits,[0,0]);
+        assert.equal(stored.savedInputs[1],true);
+        assert.equal(stored.savedInputs[6],true);
+        assert.equal(stored.savedInputs[7],false);
+        const revealed = await run('search-reveal');
+        assert.equal(revealed.savedInputs[1],true);
+        assert.deepEqual(revealed.edits,[0,1]);
+        assert.equal(revealed.dirty,stored.dirty);
+        assert.equal(revealed.search.staged[1],null);
+        await run('search-reveal');
         const rejected = await run('search-bad-type');
         assert.ok(rejected.dirty && !rejected.apply);
         assert.equal(rejected.search.staged[1],null);
@@ -140,6 +150,8 @@ export async function checkProviderPreferences({ run, source, config }) {
         assert.equal(saved.error,false);
         assert.equal(saved.dirty,false);
         assert.deepEqual(saved.edits,[0,0]);
+        assert.equal(saved.savedInputs[1],true);
+        assert.deepEqual(saved.savedInputs.slice(6,9),[true,true,true]);
         const live=config();
         assert.equal(live.metadata_api_enabled['리디북스'],false);
         assert.equal(live.metadata_api_enabled.extra,true);

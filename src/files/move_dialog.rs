@@ -276,10 +276,21 @@ impl Desk {
             Ok(mut plan) => {
                 if !d.folder { plan.cleanup.retain(|path| Some(path) == current); }
                 let action = if let Some(root) = d.target {
-                    let folder = d.folder.then(|| match d.draft.folder_plans.as_slice() {
-                        [(_, dest)] => dest.clone(),
-                        _ => self.lib.folders[root].path.clone(),
-                    });
+                    let folder = if d.folder {
+                        Some(match d.draft.folder_plans.as_slice() {
+                            [(_, dest)] => dest.clone(),
+                            _ => self.lib.folders[root].path.clone(),
+                        })
+                    } else if current.is_some() {
+                        // Use the effective destination after resolving collisions,
+                        // skipping any existing files renamed solely for rollback.
+                        let mut parents = plan.rows.iter().enumerate()
+                            .filter(|(i, _)| plan.preserved.binary_search(i).is_err())
+                            .filter_map(|(_, row)| row.to.parent());
+                        parents.next().map(|first| if parents.all(|p| p == first) {
+                            first.to_owned()
+                        } else { self.lib.folders[root].path.clone() })
+                    } else { None };
                     PathAction::Library { count, root, folder }
                 } else { PathAction::Series(count) };
                 self.apply_paths(plan, action, w, cx);

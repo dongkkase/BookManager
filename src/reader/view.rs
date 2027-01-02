@@ -693,7 +693,7 @@ impl Reader {
         if reduced {
             card = card.child(label("로딩 중...", 13., 400., c.ink).line_height(px(crate::interface::size(13.) * 1.5)));
         } else {
-            card = card.child(img(crate::style::reader_loading_image()).size(px(112.)).id("viewer-loading"));
+            card = card.child(div().size(px(112.)).child(crate::custom_media::loading::Indicator("viewer-loading")));
         }
         if refresh && !self.adjacent.loading {
             let key = Button::Panel("reader-refresh", 0);

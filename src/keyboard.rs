@@ -123,15 +123,9 @@ impl Hints {
     }
 }
 
-struct InputPress {
-    field: Entity<TextInput>,
-    down: MouseDownEvent,
-    released: Option<Point<Pixels>>,
-}
-
 #[derive(Default)]
 pub(crate) struct Keys {
-    input_press: Option<InputPress>,
+    input_press: Option<std::rc::Rc<crate::input::InputPress>>,
     pub(crate) hints: Hints,
     pub(crate) keyboard_focus: Option<WeakFocusHandle>,
     pub(crate) cleared_detail: bool,
@@ -525,19 +519,15 @@ impl Desk {
         if !field.focus_handle(cx).is_focused(w) { return; }
         // A searchable picker selects its caption for immediate replacement.
         // Its first drag still needs the anchor under the mouse.
-        if self.menu != Menu::MetaPick {
-            field.update(cx, |input,cx| input.move_to(0,w,cx));
-        }
-        self.keys.input_press = Some(InputPress { field, down, released: None });
-        cx.on_next_frame(w, |s,w,cx| {
-            let Some(press) = s.keys.input_press.take() else { return; };
-            press.field.update(cx, |input,cx| input.begin_selection(&press.down,press.released,w,cx));
-        });
+        self.keys.input_press = Some(field.update(cx, |input, cx| {
+            if self.menu != Menu::MetaPick { input.move_to(0, w, cx); }
+            input.defer_selection(down)
+        }));
     }
 
     pub(crate) fn release_inline_input(&mut self, position: Point<Pixels>) {
-        if let Some(press) = &mut self.keys.input_press {
-            press.released = Some(position);
+        if let Some(press) = self.keys.input_press.take() {
+            press.released.set(Some(position));
         }
     }
 

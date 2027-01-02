@@ -4241,6 +4241,35 @@ JPEG 압축과 WebP 변환에 적용할 품질입니다. 권장 범위는 80~85%
 작업 완료 알림	Task completion notifications	作業完了の通知
 작업 완료 알림음 재생	Play completion sound	作業完了時にアラームを鳴らす
 완료 알림 소리	Completion Sound	完了通知音
+로딩 이미지 변경	Change loading image	読み込み画像の変更
+로딩 이미지	Loading image	読み込み画像
+레인보우캣	Rainbow Cat	レインボーキャット
+이미지 업로드	Upload images	画像をアップロード
+알림음 업로드	Upload sounds	通知音をアップロード
+알림음 선택	Choose sounds	通知音を選択
+파일 확인 중...	Checking files...	ファイルを確認中...
+로딩 이미지 랜덤 표시	Randomize loading images	読み込み画像をランダムに表示
+알림음 랜덤 재생	Randomize completion sounds	通知音をランダムに再生
+직접 등록한 파일 중에서만 고릅니다. 등록한 파일이 없으면 기본값을 사용합니다.	Chooses from your uploads only. Uses the default if you haven’t added any.	登録したファイルから選びます。未登録の場合はデフォルトを使います。
+이미지 소스 찾기	Find images	画像素材を探す
+알림음 소스 찾기	Find sounds	通知音を探す
+가로·세로 300픽셀 권장 · GIF, PNG, JPG, WebP · 파일당 최대 20MB	300 × 300 pixels recommended · GIF, PNG, JPG, WebP · Up to 20 MB per file	推奨サイズ 300 × 300 ピクセル · GIF、PNG、JPG、WebP · 1ファイル最大20 MB
+MP3, WAV, OGG, FLAC, M4A · 파일당 최대 20MB	MP3, WAV, OGG, FLAC, M4A · Up to 20 MB per file	MP3、WAV、OGG、FLAC、M4A · 1ファイル最大20 MB
+파일을 선택하지 못했습니다.	Could not select files.	ファイルを選択できませんでした。
+설정은 저장했지만 일부 등록 파일을 삭제하지 못했습니다.	Settings saved, but some uploaded files could not be deleted.	設定を保存しましたが、一部の登録ファイルを削除できませんでした。
+20MB 이하의 파일을 선택하세요.	Choose a file no larger than 20 MB.	20 MB以下のファイルを選択してください。
+지원하는 형식의 파일을 선택하세요.	Choose a supported file format.	対応する形式のファイルを選択してください。
+알림음을 재생할 수 없습니다.	Unable to play this sound.	この通知音を再生できません。
+이미지를 읽을 수 없습니다. 파일 형식과 크기를 확인하세요.	Unable to load the image. Check its format and size.	画像を読み込めません。形式とサイズを確認してください。
+알림음을 읽을 수 없습니다. 파일 형식과 크기를 확인하세요.	Unable to load the sound. Check its format and size.	通知音を読み込めません。形式とサイズを確認してください。
+파일을 등록하지 못했습니다. 파일과 데이터 폴더 권한을 확인하세요.	Unable to add the file. Check the file and data folder permissions.	ファイルを登録できません。ファイルとデータフォルダーの権限を確認してください。
+버튼을 눌러 소리를 바로 들어 볼 수 있는 사운드보드입니다. 국가별 인기 순위에서 애니메이션·게임 효과음과 밈 사운드를 찾아 MP3로 받거나 공유할 수 있습니다.	Listen with one click and browse country charts for popular anime, game and meme sounds. Download MP3s or share them.	ボタンで試聴できるサウンドボードです。国別の人気ランキングからアニメやゲーム、ミームの音を探して、MP3で保存・共有できます。
+콘솔·PC·모바일 게임의 효과음을 게임별로 모은 자료실입니다. UI 클릭음부터 알림음, 캐릭터 음성, 스킬 효과음까지 레트로·인디 게임 분위기의 소리를 찾기 좋습니다.	Browse console, PC and mobile game sounds by title. Find UI clicks, alerts, character voices and effects, including retro and indie game sounds.	家庭用・PC・モバイルゲームの効果音をタイトル別に探せます。UIのクリック音、通知音、キャラクターボイスなど、レトロ・インディーゲーム風の音にも便利です。
+색깔별 버튼으로 밈, 게임, 애니메이션, 리액션 사운드를 탐색하고 바로 재생하거나 다운로드할 수 있습니다.	Use colored buttons to browse, play and download meme, game, anime and reaction sounds.	色分けされたボタンでミーム、ゲーム、アニメ、リアクションの音を探し、再生・ダウンロードできます。
+애니메이션 장면과 캐릭터별 리액션 GIF를 찾기 좋습니다. 한국어 외에 영어나 일본어 로마자로 작품명·캐릭터명을 검색하면 더 많은 결과를 볼 수 있고, 다운로드 전에 자막도 넣을 수 있습니다.	Find animated scenes and character reactions. Try titles or character names in English or romanized Japanese as well as Korean. You can add captions before downloading.	アニメのシーンやキャラクターのリアクションGIFを探せます。韓国語のほか英語やローマ字の作品名・キャラクター名でも検索でき、保存前に字幕も付けられます。
+‘Anime’, ‘Otaku’나 작품명으로 공식·팬 제작 GIF와 배경이 투명한 움직이는 스티커를 찾을 수 있습니다. 방송 오버레이와 디스코드 이모지에도 활용하기 좋습니다.	Search for “Anime”, “Otaku” or a series name to find official and fan-made GIFs and transparent stickers for stream overlays or Discord emoji.	「Anime」「Otaku」や作品名で公式・ファン制作のGIFや背景が透明な動くステッカーを探せます。配信画面やDiscord絵文字にも便利です。
+웹사이트·앱·방송 대기 화면에 쓰기 좋은 로딩 애니메이션과 모션 아이콘을 제공합니다. GIF, MP4, Lottie JSON 등의 형식 중 여기서는 GIF를 선택하세요.	Find loading animations and motion icons for websites, apps and streams. Choose GIF for BookManager when offered GIF, MP4 and Lottie JSON.	サイト・アプリ・配信用のローディングアニメやモーションアイコンを探せます。GIF、MP4、Lottie JSONのうち、ここではGIFを選んでください。
+애니메이션 클립이나 영상을 GIF로 변환하고 자르기, 속도 조절, 용량 압축까지 한 번에 할 수 있는 도구입니다. 워터마크 없이 나만의 움직이는 이미지를 만들 수 있습니다.	Turn video clips into GIFs, crop them, adjust their speed and reduce the file size without adding watermarks.	動画のGIF変換、切り抜き、速度調整、圧縮をまとめて行えます。透かしのないオリジナルの動く画像を作れます。
 데이터 폴더	Data folder	データフォルダー
 현재 저장 경로	Current storage path	現在の保存先
 폴더를 여는 중…	Opening folder…	フォルダーを開いています…
@@ -5455,7 +5484,7 @@ DB 전용	DB only	DBのみ
 가로·세로 비율 유지	Keep aspect ratio	縦横比を固定
 재설정	Reset	リセット
 모두 재설정	Reset all	すべてリセット
-사진 위를 드래그하거나 모서리를 움직여 자를 영역을 지정하세요.	Drag on the image or move a corner to select the crop.	画像上をドラッグするか角を動かし、切り抜く範囲を指定します。
+드래그해 영역을 지정하세요. 모서리는 크기를, 각 변은 너비나 높이만 조절합니다.	Drag to crop. Drag a corner to resize or an edge to change only the width or height.	ドラッグして範囲を指定します。角でサイズを、各辺で幅または高さだけを調整できます。
 가로 위치 (%)	Horizontal position (%)	横位置 (%)
 세로 위치 (%)	Vertical position (%)	縦位置 (%)
 자르기 너비 (%)	Crop width (%)	切り抜き幅 (%)

@@ -34,7 +34,7 @@ impl Desk {
                 && self.focus.is_focused(w) && self.browser.selection.active.and_then(|i| self.browser.entries.get(i))
                     .is_some_and(|e| matches!(e, Entry::Collection(_)));
             assert!(matches!(op,"1"|"2"|"3"|"home"|"end"|"down"|"up"|"shift-down"|"enter"|"escape"|"menu-back"|"dashboard"|"notes"|"all"|"empty-collections"|"csv-table"|"ctrl-a"|"ctrl-l"|"bar-path-over"|"detail-epub"|"context-epub"|"context-pdf"|"context-folder"|
-                "refresh-folder"|"refresh-search"|"visible-cards"|"watch-cards"|"read-cards"|"f5"|"bar-rescan"|"bar-welcome"|"bar-welcome-over"|"bar-active-servers"|"server-status-enter"|
+                "book"|"move-source"|"repeated-dates"|"refresh-folder"|"refresh-search"|"visible-cards"|"watch-cards"|"read-cards"|"f5"|"bar-rescan"|"bar-welcome"|"bar-welcome-over"|"bar-active-servers"|"server-status-enter"|
                 "tab"|"shift-tab"|"bar-leave"|"bar-sidebar-home-over"|"bar-sidebar-first-over"|"bar-sidebar-links-over"|
                 "tree-root-focus"|"bar-sidebar-heading-over"|"bar-sidebar-root-over"|"bar-sidebar-menu-over"|"bar-sidebar-help-over")
                 || self.menu == Menu::None && self.work.folder() && matches!(op,
@@ -169,8 +169,10 @@ impl Desk {
                     | "bar-detail-actions" | "bar-detail-actions-over")
                 || self.menu == Menu::None && op == "space" && self.keys.groups[Area::Details as usize].active(w)
                     .is_some_and(|b| matches!(b.name(), "side-clear" | "side-actions"))
+                || matches!(self.menu, Menu::DetailActions(_)) && op == "bar-detail-metadata"
                 || matches!(self.menu, Menu::FolderContext(..)) && matches!(op, "bar-context-name" | "bar-context-name-over" | "bar-context-move")
                 || shelf && op == "bar-nav-back" && !self.browser.back.is_empty()
+                || shelf && op == "bar-nav-forward" && !self.browser.forward.is_empty()
                 || matches!(self.menu, Menu::Context(_)) && matches!(op,
                     "bar-context-location" | "bar-context-location-over" | "bar-context-name" | "bar-context-name-over"
                     | "bar-context-trash" | "bar-context-trash-over")
@@ -233,7 +235,8 @@ impl Desk {
                 || matches!(self.menu, Menu::TxtSymbols(_)) && matches!(op, "bar-symbol-first-over" | "bar-symbol-first" | "pageup" | "pagedown")
                 || self.menu == Menu::TxtSymbols(false) && self.in_studio()
                     && matches!(op, "bar-symbol-quote-over" | "bar-symbol-quote" | "bar-symbol-help")
-                || self.menu == Menu::Cover && matches!(op, "bar-preview-next-over" | "left" | "right"));
+                || self.menu == Menu::Cover && matches!(op, "bar-preview-next-over" | "bar-preview-next"
+                    | "bar-preview-first-prev" | "bar-preview-image" | "bar-preview-backdrop" | "left" | "right"));
             if op=="enter" {
                 let id=self.keys.options().active(w).map(|b|&b.id);
                 let notes = self.browser.route == Route::Notes && self.menu == Menu::None
@@ -350,6 +353,7 @@ impl Desk {
                 "writer-edit" | "writer-edit-over" => self.control_center(Area::Toolbar, "edit-author"),
                 "nav-up" => self.control_center(Area::Toolbar, ("nav", 2usize)),
                 "nav-back" => self.control_center(Area::Toolbar, ("nav", 0usize)),
+                "nav-forward" => self.control_center(Area::Toolbar, ("nav", 1usize)),
                 "reset-search-over" | "reset-search-down" => self.control_center(Area::Toolbar, "reset-search"),
                 "empty-parent-over" | "empty-parent-down" => self.control_center(Area::Toolbar, "empty-parent"),
                 "search-go" | "reset-search" | "empty-parent" | "search-clear" | "search-db" | "search-history" =>
@@ -494,7 +498,14 @@ impl Desk {
                 "detail-rating" | "detail-rating-over" => self.control_center(Area::Details,"detail-rating"),
                 "detail-clear" | "detail-clear-over" => self.control_center(Area::Details, "side-clear"),
                 "detail-actions" | "detail-actions-over" => self.control_center(Area::Details, "side-actions"),
-                "preview-next-over" => self.control_center(Area::Options, ("preview-control", 2usize)),
+                "preview-next-over" | "preview-next" => self.control_center(Area::Options, ("preview-control", 2usize)),
+                "preview-first-prev" => {
+                    // The disabled button has no focus target. Mirror the enabled one.
+                    let next = self.control_center(Area::Options, ("preview-control", 2usize));
+                    point(px(self.width) - next.x, next.y)
+                }
+                "preview-image" => point(px(self.width * 0.5), self.titlebar + px(self.height * 0.5)),
+                "preview-backdrop" => point(px(18.), self.titlebar + px(self.height * 0.25)),
                 "selection-actions" | "selection-actions-over" => self.control_center(Area::Toolbar, "actions"),
                 "list-open" => self.control_center(Area::Options, ("option", 0usize)),
                 "list-edit-over" | "list-edit" => self.control_center(Area::Options, ("option", 1usize)),
@@ -669,6 +680,7 @@ impl Desk {
                 "path-favorite" | "path-favorite-over" => self.control_center(Area::Toolbar, "fav"),
                 "context-location" | "context-location-over" => self.control_center(Area::Options, ("option", 1usize)),
                 "context-name" | "context-name-over" => self.control_center(Area::Options, ("option", 101_001usize)),
+                "detail-metadata" => self.control_center(Area::Options, ("option", 4usize)),
                 "context-move" => self.control_center(Area::Options, ("option", 101_004usize)),
                 "context-trash" | "context-trash-over" => self.control_center(Area::Options, ("option", 101_003usize)),
                 "context-unpin" => self.control_center(Area::Options, ("option", 1usize)),
@@ -714,11 +726,12 @@ impl Desk {
                 _=>panic!("unknown workspace target"),
             };
             let click=(target.starts_with("sidebar-") || target == "toolbar-shortcuts" || target.starts_with("tool-") || target.starts_with("meta-") || target.starts_with("org-") || matches!(target,"symbol-first"|"symbol-quote"|"symbol-help"|"txt-quote-first"|"txt-quote-last"|"work-check"|"work-remove"|"work-clear"|"archive-skipped"|"archive-info"|"rename-pattern"|"rename-keep"|"archive-start"|"archive-all"|"archive-custom"|"page-name"|"page-name-padding"|"page-delete"|"page-next"|"file-rename"|"file-reload"|"file-other"|"file-next"|"file-opt"|"file-mark")) && !target.ends_with("-over") || matches!(target,"log-view"|"log-clear"|"tab-click"|"home"|"active-servers"|"version"|"release-version"|"release-second"|"commands"|"menu-dismiss"|"guide-padding"|"guide-clear"|"menu-close"|"menu-fourth"|"welcome"|"panel"|"rescan"|"lang"|"filters"|"group"|"sort"|"scope"|"target"|"more"|"layouts"|"initial"|"toggle-format"|"filter-reset"|"filter-results"
-                |"path-favorite"|"context-location"|"context-name"|"context-move"|"context-trash"|"context-unpin"|"view-table"|"cbz-save"|"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"path"|"section-first"|"detail-toggle"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
+                |"path-favorite"|"context-location"|"context-name"|"context-move"|"detail-metadata"|"context-trash"|"context-unpin"|"view-table"|"cbz-save"|"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"path"|"section-first"|"detail-toggle"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
                 |"selection-actions"|"list-open"|"list-edit"|"list-remove"|"collection-manage"|"collection-rename"|"collection-trash"|"undo-delete"|"undo-edit"|"collection-label"|"collection-field"|"collection-padding"|"batch-cover"|"batch-rename"|"batch-metadata"|"batch-move"
                 |"clear-field"|"book-magnifier"|"writer-list"|"writer-grid"|"writer-avatar"|"writer-edit"|"rec-settings"|"daily-library"|"daily-all"
+                | "preview-image" | "preview-first-prev" | "preview-next" | "preview-backdrop"
                 | "old-label" | "new-label" | "start-label" | "width-label" | "position-label" | "destination-label"
-                |"link-grip"|"period"|"nav-up"|"nav-back"|"search-go"|"reset-search"|"empty-parent"|"search-clear"|"search-db"|"search-history");
+                |"link-grip"|"period"|"nav-up"|"nav-back"|"nav-forward"|"search-go"|"reset-search"|"empty-parent"|"search-clear"|"search-db"|"search-history");
             let shelf_navigation = self.shelf_tab_stop() && matches!(target, "first-item" | "last-item"
                 | "select-all" | "toggle-side" | "detail-edge" | "detail-toggle" | "letter-first" | "leave");
             let footer = matches!(self.work.tab, work::Tab::Organizer | work::Tab::Renamer | work::Tab::Metadata)
@@ -1141,6 +1154,13 @@ impl Desk {
             "watch-cards" => { Self::watch_folder_cards(w, cx); return None; }
             "read-cards" => return None,
             _ => {}
+        }
+        if matches!(op, "move-source" | "repeated-dates") {
+            assert!(self.lib.shared.is_some());
+            let source = profile::root().parent().unwrap().join("books/working").join(op);
+            self.browse_here(source, w, cx);
+            self.focus.focus(w, cx);
+            return None;
         }
         if matches!(op,"refresh-folder"|"refresh-search") {
             assert!(self.lib.shared.is_some());
@@ -1706,6 +1726,7 @@ impl Desk {
                 b.size.width > px(0.) && b.size.height > px(0.) && self.release_scroll().bounds().contains(&b.center())).into();
         }
         controls["coverFocus"] = self.preview.focused(w).into();
+        controls["coverAmbientHeight"] = self.preview.ambient_height().into();
         controls["revealedFolder"] = self.keys.revealed_folder.is_some_and(|id| self.browser.route == Route::Folder(id)).into();
         controls["openedFolder"] = self.keys.folder_requested.is_some_and(|id| self.browser.selection.active
             .and_then(|i| self.browser.entries.get(i)) == Some(&Entry::Folder(id))).into();

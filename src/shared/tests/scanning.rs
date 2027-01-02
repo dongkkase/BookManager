@@ -263,7 +263,9 @@ fn library_and_folder_scans_include_dot_books_but_skip_hidden_directories() -> R
     let next = root.join(".next.txt");
     fs::write(&next, "다음 권")?;
     let folder = Scope::Folder { root: root.clone(), dir: root.clone(), recursive: false };
-    let report = f.link.scan(folder, &Progress::default())?;
+    let refresh = Progress::for_window(false);
+    let report = f.link.scan(folder, &refresh)?;
+    assert!(!refresh.previews_enabled());
     assert_eq!((report.added, report.removed), (1, 0));
     let library = f.link.load()?;
     assert!(library.lookup(&book).is_some() && library.lookup(&next).is_some());
@@ -484,8 +486,12 @@ fn roundtrip(snapshot:Option<&Path>)->Result<()> {
         Ok(())
     })?;
     fs::write(dir.join("추가.txt"),b"new")?;
-    assert_eq!(run(true,true)?.total,2);
-    let selected=lib.scan(Scope::Books(vec![book.clone(),book.clone()]),&Progress::default())?;
+    let metadata = Progress::for_window(false);
+    assert_eq!(lib.scan(scan(true, true), &metadata)?.total, 2);
+    assert!(metadata.previews_enabled());
+    let forced = Progress::for_window(false);
+    let selected=lib.scan(Scope::Books(vec![book.clone(),book.clone()]),&forced)?;
+    assert!(!forced.previews_enabled());
     assert_eq!(selected.processed,1);
     let updated=run(false,true)?;
     assert_eq!((updated.added,updated.updated,updated.removed),(1,0,0));

@@ -4,6 +4,7 @@ pub(crate) mod copy;
 pub(crate) mod output;
 pub(crate) mod movement;
 mod move_dialog;
+mod move_previews;
 pub(crate) mod rule;
 
 mod preview;
@@ -34,7 +35,7 @@ enum PathAction {
 pub(super) struct PathResult {
     pub notice: Option<String>,
     pub destination: Option<PathBuf>,
-    pub fallback: Option<PathBuf>,
+    pub move_origin: Option<PathBuf>,
     pub library_move: bool,
 }
 
@@ -377,20 +378,25 @@ impl Desk {
             PathAction::Library { .. } => "라이브러리로 이동",
         };
         let undo_rename = undo.is_some() && plan.rows.iter().all(|row| row.from.parent() == row.to.parent());
+        let origin = match self.browser.route {
+            Route::Folder(id) if matches!(action, PathAction::Library { .. }) => Some(self.lib.folders[id].path.clone()),
+            _ => None,
+        };
         let movement = if let PathAction::Library { count, root, .. } = &action {
-            let previews = plan.rows.iter().enumerate()
-                .filter(|(i, _)| plan.preserved.binary_search(i).is_err())
-                .take(8).map(|(i, row)| {
-                    let thumb = self.lib.lookup(&row.from).and_then(|id| self.lib.snapshot.as_ref()?.cover(id));
-                    (i, thumb)
-                }).collect::<Vec<_>>();
-            Some((self.lib.folders[*root].name.clone(), *count, previews))
+            let previews = if cx.global::<settings::Motion>().reduced(cx) { Vec::new() }
+                else { self.move_previews(&plan) };
+            Some((self.lib.folders[*root].name.clone(), *count, previews, cx.background_executor().clone()))
         } else { None };
         self.run_job(title,w,cx,move|progress|{
-            if let Some((name, count, previews)) = movement {
+            let preview_owner = Arc::new(());
+            if let Some((name, count, previews, executor)) = movement {
                 progress.library_move(name, count);
-                for (i, thumb) in previews {
-                    progress.cached_preview(&plan.rows[i].from, thumb.as_deref());
+                if !previews.is_empty() {
+                    let owner = Arc::downgrade(&preview_owner);
+                    let feed = progress.clone();
+                    executor.spawn(async move {
+                        move_previews::publish(previews, &feed, || owner.strong_count() != 0);
+                    }).detach();
                 }
             }
             let root=profile::root();
@@ -407,8 +413,11 @@ impl Desk {
             if plan.target.is_some() { progress.mark("목록 갱신 중...", "", 0, 0); }
             let versions=saved.iter().filter(|m|!m.version.folder).filter_map(|row|
                 Some((snapshot::key(&row.to),import::identity(&row.to).ok()??))).collect::<HashMap<_,_>>();
-            Ok((map,versions,saved.len(),failed,skipped))
-        },move|s,(map,versions,count,failed,skipped),w,cx|{
+            // Moving the final file can also remove its empty parent. Resolve
+            // the return location on the worker before the old catalog is lost.
+            let origin = origin.and_then(|path| path.ancestors().find(|p| p.is_dir()).map(|p| p.to_owned()));
+            Ok((map,versions,saved.len(),failed,skipped,origin))
+        },move|s,(map,versions,count,failed,skipped,origin),w,cx|{
             let warning=map.cleanup_warning;
             if from_tree { s.tree_focus.focus(w, cx); }
             let mut result = PathResult::default();
@@ -428,12 +437,10 @@ impl Desk {
                 PathAction::Series(moved) => interface::translated!("{}개의 파일을 시리즈 폴더로 이동했습니다.", moved),
                 PathAction::Library { count: moved, root, folder } => {
                     result.library_move = true;
+                    result.move_origin = origin;
                     s.remember_library(root);
                     s.workspace.last_move_target[usize::from(s.lib.snapshot.is_some())] = Some(s.lib.folders[root].path.clone());
                     result.destination = folder;
-                    if let Route::Folder(id) = s.browser.route && let Some(parent) = s.lib.folders[id].parent {
-                        result.fallback = Some(s.lib.folders[parent].path.clone());
-                    }
                     interface::translated!("{}개의 항목을 라이브러리로 이동했습니다.", moved)
                 }
             };
@@ -471,6 +478,14 @@ impl Desk {
 
 #[cfg(feature="visual-checks")]
 impl Desk {
+    pub(crate) fn move_preview_sample(&self, progress: work::Progress, cx: &Context<Self>) {
+        assert!(self.automated);
+        let path = self.lib.folders[self.lib.roots[0]].path.clone();
+        let change = engine::Change { version: engine::Version::read(&path).unwrap(), from: path.clone(), to: path };
+        let sources = self.move_previews(&Plan::new(vec![change]));
+        cx.background_spawn(async move { move_previews::publish(sources, &progress, || true); }).detach();
+    }
+
     pub(crate) fn organizer_sample_names(&mut self, name: &str, w:&mut Window,cx:&mut Context<Self>) {
         assert!((1..=2).contains(&self.files.drafts.len()));
         self.files.inputs[0].update(cx,|t,cx|t.set("",w,cx));
@@ -484,6 +499,12 @@ impl Desk {
                 self.go(Route::All,w,cx);
                 let slot=self.browser.entries.iter().position(|e|*e==Entry::Book(epub)).unwrap();
                 self.choose(slot,false,false,w,cx);
+            }
+            "organize-files-move-book" => {
+                let Route::Folder(folder) = self.browser.route else { panic!("expected a folder") };
+                let path = self.lib.folders[folder].path.join("move-one.epub");
+                let book = self.lib.lookup(&path).expect("registered move fixture");
+                self.move_target(Entry::Book(book), false, w, cx);
             }
             "organize-files-move"|"organize-files-series"=>{
                 self.move_target(Entry::Book(epub),op.ends_with("-series"),w,cx);

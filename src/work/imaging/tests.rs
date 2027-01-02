@@ -136,6 +136,22 @@ fn masks_are_edited_in_cropped_coordinates_and_circles_follow_output_pixels() {
 }
 
 #[::core::prelude::v1::test]
+fn edge_crops_do_not_accumulate_pixel_errors_on_the_other_axis() {
+    let mut recipe = Recipe::new((1182, 1330));
+    for w in [0.9, 0.8, 0.7, 0.55] {
+        recipe.recrop(Area { w, ..Area::FULL });
+        recipe.recrop(Area::FULL);
+        assert_eq!(recipe.size, (1182, 1330));
+    }
+    recipe.recrop(Area { h: 0.75, ..Area::FULL });
+    assert_eq!(recipe.size, (1182, 998));
+    recipe.resize(1, 450, None);
+    recipe.transform(Transform::Turn);
+    recipe.recrop(Area::FULL);
+    assert_eq!(recipe.size, (600, 1182));
+}
+
+#[::core::prelude::v1::test]
 fn oversized_edits_keep_a_bounded_preview_and_do_not_allocate_an_output() -> Result<()> {
     let mut s = Recipe::new((80, 120));
     s.resize(0, MAX_SIDE, Some(s.size));

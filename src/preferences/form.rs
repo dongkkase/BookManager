@@ -316,8 +316,10 @@ impl Desk {
         let p=&self.prefs;
         let c=self.c;
         let action=PrefAction::Show(list);
-        let text=view::choice_name(list,p.titles(list)[p.index(list)]);
-        let title = if matches!(list, List::Language | List::Font | List::Scale | List::Sound | List::Format | List::Compression) {
+        let selected = p.index(list);
+        let text=list.display(selected, p.titles(list)[selected]);
+        let name = list.uploads().filter(|(_, first)| selected >= *first).map(|_| text.clone());
+        let title = if matches!(list, List::Language | List::Font | List::Scale | List::Sound | List::Loading | List::Format | List::Compression) {
             format!("{} :", interface::tr(title))
         } else { interface::tr(title).to_owned() };
         let height = (interface::size(12.) * 1.5).ceil() + 16.;
@@ -345,6 +347,7 @@ impl Desk {
                 activate(s, w, cx);
                 cx.notify();
             }));
+        let control = if let Some(name) = name { title_hint(control, name, c) } else { control };
         self.form_field(node.child(caption).child(control), action, true)
     }
 

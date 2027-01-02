@@ -1,5 +1,5 @@
-//! Worker-side preview queue. Only already generated thumbnail bytes cross
-//! the lock. The window decodes just the cards it can currently display.
+//! Worker-side preview queue. Library scans publish encoded thumbnails.
+//! Moves can also reuse the small, already decoded images from the shelf.
 use super::*;
 use std::collections::VecDeque;
 
@@ -7,7 +7,6 @@ const WAITING:usize=120;
 const PICTURES:usize=24;
 const EMPTY:usize=8;
 const INTERVAL:Duration=Duration::from_millis(900);
-const ROTATION:Duration=Duration::from_millis(1600);
 // Generated covers are normally tens of KiB. Never retain full-size artwork.
 pub(super) const BYTE_LIMIT:usize=160*1024;
 
@@ -17,12 +16,19 @@ pub(super) enum Mode {
     Files,
     Index,
     Metadata,
+    Move,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Thumbnail {
+    Encoded(Arc<Vec<u8>>),
+    Ready(art::Picture),
 }
 
 #[derive(Clone,Debug)]
 pub(super) struct Card {
     pub key:Arc<Path>,
-    pub image:Option<Arc<Vec<u8>>>,
+    pub image: Option<Thumbnail>,
     pub version:u64,
 }
 
@@ -33,7 +39,6 @@ pub(super) struct Rail {
     queue:VecDeque<Card>,
     version:u64,
     due:Option<Duration>,
-    rotation:usize,
 }
 
 impl Rail {
@@ -46,49 +51,65 @@ impl Rail {
     pub fn clear(&mut self){
         self.source.clear();
         self.queue.clear();
-        self.rotation=0;
         self.due=None;
     }
 
-    fn publish(&mut self,card:Card) {
-        let real=card.image.is_some();
-        let limit=if real{PICTURES}else{EMPTY};
-        let kind=|item:&&Card|item.image.is_some()==real;
-        if self.source.iter().filter(kind).count()>=limit
-            && let Some(i)=self.source.iter().position(|item|kind(&item)){
+    fn trim(&mut self, real: bool) {
+        let limit = if real { PICTURES } else { EMPTY };
+        let kind = |card: &&Card| card.image.is_some() == real;
+        if self.source.iter().filter(kind).count() > limit
+            && let Some(i) = self.source.iter().position(|card| kind(&card)) {
             self.source.remove(i);
         }
+    }
+
+    fn publish(&mut self, card: Card) {
+        let real = card.image.is_some();
         self.source.push_back(card);
+        self.trim(real);
     }
 
     // Cached previews only need a few cards in reserve. Do not read a
     // thumbnail from disk for every file in an unchanged library.
+    pub fn enabled(&self) -> bool { self.mode != Mode::Files }
+
     pub fn needs_sample(&self) -> bool {
-        self.mode != Mode::Files && self.queue.len() < 5
+        matches!(self.mode, Mode::Index | Mode::Metadata) && self.queue.len() < 5
     }
 
     pub fn push(&mut self,path:&Path,image:Option<Vec<u8>>,now:Duration){
-        if path.file_name().is_none(){return;}
-        let image=image.filter(|data|!data.is_empty() && data.len()<=BYTE_LIMIT);
+        let image = image.filter(|data| !data.is_empty() && data.len() <= BYTE_LIMIT)
+            .map(|data| Thumbnail::Encoded(Arc::new(data)));
+        self.enqueue(path, image, now);
+    }
+
+    pub fn moving(&mut self, path: &Path, picture: Option<art::Picture>, now: Duration) {
+        if self.mode != Mode::Move { return; }
+        self.enqueue(path, picture.map(Thumbnail::Ready), now);
+    }
+
+    fn enqueue(&mut self, path: &Path, image: Option<Thumbnail>, now: Duration) {
+        if !self.enabled() || path.file_name().is_none() { return; }
         if image.is_none() && !shared::scan::supported(path){return;}
-        let same=|item:&Card|item.key.as_ref()==path;
-        let shown=self.source.iter().position(same);
-        let waiting=if shown.is_none(){self.queue.iter().position(same)}else{None};
-        let old=shown.and_then(|i|self.source.remove(i)).or_else(||waiting.and_then(|i|self.queue.remove(i)));
-        let version=if image.is_none() && let Some(card)=&old {card.version}else{
-            self.version+=1;
-            self.version
-        };
-        let image=image.map(Arc::new).or_else(||old.as_ref().and_then(|card|card.image.clone()));
-        let key=old.map_or_else(||Arc::from(path),|item|item.key);
-        let card=Card{key,image,version};
-        if self.mode==Mode::Files || shown.is_some() || (self.source.is_empty() && self.queue.is_empty()){
+        // A cover can finish after its placeholder is visible. Upgrade it
+        // in place so neither a duplicate nor a failed decode reorders books.
+        if let Some(card) = self.source.iter_mut().chain(&mut self.queue).find(|c| c.key.as_ref() == path) {
+            let Some(image) = image else { return; };
+            if card.image.as_ref() == Some(&image) { return; }
+            self.version += 1;
+            card.image = Some(image);
+            card.version = self.version;
+            self.trim(true);
+            return;
+        }
+        self.version += 1;
+        let card = Card { key: Arc::from(path), image, version: self.version };
+        if self.source.is_empty() && self.queue.is_empty() {
             self.publish(card);
-            if self.mode==Mode::Files && self.source.len()>1 {self.due.get_or_insert(now+ROTATION);}
-        }else{
-            if self.queue.len()==WAITING{self.queue.pop_front();}
+        } else {
+            if self.queue.len() == WAITING { self.queue.pop_front(); }
             self.queue.push_back(card);
-            self.due.get_or_insert(now+INTERVAL);
+            self.due.get_or_insert(now + INTERVAL);
         }
     }
 
@@ -96,28 +117,18 @@ impl Rail {
     pub fn visible(&mut self,now:Duration)->(Mode,Vec<Card>){
         if self.due.is_some_and(|t|t<=now) {
             self.due=None;
-            if self.mode!=Mode::Files{
-                if let Some(next)=self.queue.pop_front(){self.publish(next);}
-                if !self.queue.is_empty(){self.due=Some(now+INTERVAL);}
-            }else if self.source.len()>1{
-                self.rotation=(self.rotation+1)%self.source.len();
-                self.due=Some(now+ROTATION);
-            }
+            if let Some(next)=self.queue.pop_front(){self.publish(next);}
+            if !self.queue.is_empty(){self.due=Some(now+INTERVAL);}
         }
         let n=self.source.len();
-        let list=if self.mode!=Mode::Files {
-            self.source.iter().skip(n.saturating_sub(5)).cloned().collect()
-        }else{
-            self.source.iter().cycle().skip(self.rotation).take(n.min(8)).cloned().collect()
-        };
+        let list=self.source.iter().skip(n.saturating_sub(5)).cloned().collect();
         (self.mode,list)
     }
 
-    pub fn failed(&mut self,version:u64){
-        if let Some(i)=self.source.iter().position(|card|card.version==version)
-            && let Some(mut card)=self.source.remove(i){
-            card.image=None;
-            self.publish(card);
+    pub fn failed(&mut self, version: u64) {
+        if let Some(card) = self.source.iter_mut().find(|c| c.version == version) {
+            card.image = None;
+            self.trim(false);
         }
     }
 }
@@ -168,12 +179,13 @@ mod tests{
         rail.push(a,None,ZERO);
         let v=rail.visible(Duration::from_millis(899)).1;
         assert_eq!(v.len(),1);
-        assert_eq!(v[0].image.as_deref().unwrap(),&vec![2]);
-        let weak=Arc::downgrade(v[0].image.as_ref().unwrap());
+        let Some(Thumbnail::Encoded(bytes)) = &v[0].image else { panic!("expected encoded cover"); };
+        assert_eq!(bytes.as_slice(), &[2]);
+        let weak = Arc::downgrade(bytes);
         drop(v);
         let v=rail.visible(INTERVAL).1;
         assert_eq!(v.len(),2);
-        assert_eq!(v[1].image.as_deref().unwrap(),&vec![1]);
+        assert_eq!(v[1].image, Some(Thumbnail::Encoded(Arc::new(vec![1]))));
         assert!(rail.due.is_none());
         rail.failed(v[1].version);
         assert!(rail.source[1].image.is_none());
@@ -181,6 +193,25 @@ mod tests{
         rail.clear();
         assert!(weak.upgrade().is_none());
         assert!(rail.queue.is_empty() && rail.source.is_empty() && rail.due.is_none());
+    }
+
+    #[::core::prelude::v1::test]
+    fn replacements_do_not_start_an_extra_slide_or_move_a_queued_cover() {
+        let mut rail = Rail::default();
+        rail.begin(Mode::Move);
+        let books = ["A.cbz", "B.cbz", "C.cbz", "D.cbz"].map(Path::new);
+        for book in books { rail.push(book, None, ZERO); }
+        rail.visible(INTERVAL);
+        for book in [books[0], books[2]] { rail.push(book, Some(vec![7]), INTERVAL); }
+        let first = rail.visible(INTERVAL).1;
+        assert_eq!(first[0].key.as_ref(), books[0]);
+        let version = first[0].version;
+        rail.push(books[0], Some(vec![7]), INTERVAL);
+        assert_eq!(rail.visible(INTERVAL).1[0].version, version);
+        rail.failed(version);
+        let next = rail.visible(INTERVAL * 2).1;
+        assert_eq!(next.iter().map(|item| item.key.as_ref()).collect::<Vec<_>>(), &books[..3]);
+        assert!(next[0].image.is_none() && next[2].image.is_some());
     }
 
     #[::core::prelude::v1::test]
@@ -208,10 +239,8 @@ mod tests{
         for i in 0..35{
             rail.push(Path::new(&format!("{i}.cbz")),Some(vec![5]),t);
         }
-        assert!(rail.queue.is_empty());
-        let before=rail.visible(t).1;
-        assert_eq!(before.len(),8);
-        assert_eq!(rail.visible(t+ROTATION).1[0].version,before[1].version);
+        assert!(rail.queue.is_empty() && rail.visible(t).1.is_empty());
+        rail.begin(Mode::Move);
         rail.push(Path::new("oversized.cbz"),Some(vec![3;BYTE_LIMIT+1]),t);
         assert!(rail.source.back().unwrap().image.is_none());
     }

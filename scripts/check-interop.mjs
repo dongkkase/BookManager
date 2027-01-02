@@ -1168,6 +1168,20 @@ async function verify() {
         assert.equal(cancelledImage.work.menu, 'None');
         assert.deepEqual(cancelledImage.work.tools.art.size, choice.size);
         await step('organize-tool-edit');
+        for (const [direction, expected] of Object.entries({
+            'left-inset': [20, 0, 80, 100],
+            nw: [10, 20, 90, 80], ne: [0, 10, 80, 90], sw: [10, 0, 90, 80], se: [0, 0, 80, 90],
+            left: [20, 0, 80, 100], right: [0, 0, 70, 100], top: [0, 25, 100, 75], bottom: [0, 0, 100, 60],
+        })) {
+            const drag = (await step('organize-gesture-edit-' + direction)).work.tools.editor;
+            assert.deepEqual(drag.crop, expected, direction);
+            if (expected[2] === 100) assert.equal(drag.size[0], choice.size[0]);
+            if (expected[3] === 100) assert.equal(drag.size[1], choice.size[1]);
+            assert.deepEqual((await step('organize-tool-edit-full')).work.tools.editor.size, choice.size);
+        }
+        assert.deepEqual((await step('organize-gesture-edit-thin')).work.tools.editor.crop, [47, 25, 6, 50]);
+        assert.deepEqual((await step('organize-gesture-edit-thin-top')).work.tools.editor.crop, [47, 40, 6, 35]);
+        assert.deepEqual((await step('organize-tool-edit-full')).work.tools.editor.size, choice.size);
         assert.deepEqual((await step('organize-gesture-edit-crop')).work.tools.editor.crop, [10, 25, 80, 50]);
         await step('organize-tool-edit-masks');
         assert.deepEqual((await step('organize-gesture-edit-mask')).work.tools.editor.mask, [25, 20, 50, 60]);
@@ -1196,6 +1210,25 @@ async function verify() {
         const editedArt = await step('organize-tool-edit-apply');
         assert.equal(editedArt.work.menu, 'None');
         assert.deepEqual(editedArt.work.tools.art.size, crop);
+        assert.deepEqual(readFileSync(volume2), beforeEdit);
+        // A row selection previews the first interior image, without
+        // assigning one volume's first page to its entire group.
+        assert.deepEqual((await artKey('organize-tool-first')).size, crop);
+        await artKey('organize-tool-art-clear-choice');
+        const autoPage = await artKey('organize-tool-first');
+        assert.deepEqual([autoPage.innerName, autoPage.suggestedOnly], ['002.png', true]);
+        assert.deepEqual([autoPage.candidates, autoPage.missing], [0, 2]);
+        const another = await artKey('organize-keys-end');
+        assert.notEqual(another.innerName, autoPage.innerName);
+        assert.equal(another.candidates, 0);
+        assert.equal((await artKey('organize-tool-first')).innerName, autoPage.innerName);
+        await step('organize-tool-edit');
+        await step('organize-tool-edit-rotate');
+        const applied = await artKey('organize-tool-edit-apply');
+        assert.deepEqual([applied.candidates, applied.missing, applied.suggestedOnly], [1, 0, false]);
+        assert.deepEqual(applied.size, [...autoPage.size].reverse());
+        assert.deepEqual((await artKey('organize-keys-end')).size, applied.size);
+        assert.deepEqual((await artKey('organize-tool-first')).size, applied.size);
         assert.deepEqual(readFileSync(volume2), beforeEdit);
         const beforeOffer = await artKey('organize-tool-image');
         assert.deepEqual(beforeOffer.size, choice.size);
@@ -1268,6 +1301,8 @@ async function verify() {
         assert.equal(inner.menu, 'None');
         assert.equal(inner.tools.art.source, 2);
         assert.ok(inner.tools.art.gallery > 0);
+        assert.equal(inner.tools.art.innerName, '002.png');
+        assert.equal(inner.tools.art.missing, 3);
         await step('organize-tool-art-select-page');
         assert.equal((await step('organize-enter')).work.tools.art.missing, 3);
         assert.equal((await step('organize-tool-confirm')).work.menu, 'None');
@@ -4244,6 +4279,53 @@ async function verify() {
             assert.equal(requested.normalize('NFC'), complete);
             await quit();
             console.log('압축 정리 · 재시작 후 이전 제목, 미완 폴더, 새 권수, 원본명 복원과 재적용을 확인했습니다.');
+        }
+        {
+            const image = readFileSync(join(root, 'assets/books.png'));
+            launch();
+            await step();
+            // Opening a volume from its folder must not reject or rewrite
+            // an older ComicInfo record containing multiple ComicZip dates.
+            const dated = join(folder, 'working', 'repeated-dates');
+            mkdirSync(dated, { recursive: true });
+            const path = join(dated, 'dates.cbz');
+            const archive = new Zip();
+            archive.addFile('01.png', image);
+            archive.addFile('ComicInfo.xml', Buffer.from(
+                '<ComicInfo><Title>기존 책</Title><Writer>글쓴이</Writer>' +
+                '<ComicZipAddedDate>2021-12-01 01:02:03</ComicZipAddedDate>' +
+                '<ComicZipAddedDate>2018-08-07 00:00:01</ComicZipAddedDate>' +
+                '<ComicZipModifiedDate>null</ComicZipModifiedDate>' +
+                '<ComicZipModifiedDate>2021-12-01 01:02:03</ComicZipModifiedDate>' +
+                '<Extra keep="1">ext</Extra></ComicInfo>'
+            ));
+            archive.writeZip(path);
+            const before = readFileSync(path);
+            const {size, mtimeMs} = statSync(path);
+            await library.upsertFileInfo({path, size, mtime: mtimeMs, title: '기존 책'});
+            await step('organize-keys-all');
+            await step('organize-rescan');
+            assert.equal((await step('organize-keys-repeated-dates')).folderPath, dated);
+            await step('organize-keys-book');
+            await step('organize-keys-bar-detail-more');
+            const transferred = (await step('organize-keys-bar-detail-metadata')).work;
+            assert.deepEqual(transferred.queues[2], [1, 1, 0, 0]);
+            assert.deepEqual(readFileSync(path), before);
+            await step('organize-meta-first');
+            await step('organize-meta-related-title');
+            const saved = (await step('organize-key-meta-save')).work;
+            assert.deepEqual(saved.metadata.result, [1, 0, 0, 0]);
+            const output = new Zip(path);
+            const updated = output.readAsText('ComicInfo.xml');
+            assert.equal(updated.match(/<ComicZipAddedDate>/gi)?.length, 1);
+            assert.equal(updated.match(/<ComicZipModifiedDate>/gi)?.length, 1);
+            assert.ok(updated.includes('<ComicZipAddedDate>2018-08-07 00:00:01</ComicZipAddedDate>'));
+            assert.ok(updated.includes('<Title>Saved_1 2권</Title>'));
+            assert.ok(updated.includes('<Writer>글쓴이</Writer>') && updated.includes('<Extra keep="1">ext</Extra>'));
+            assert.deepEqual(output.readFile('01.png'), image);
+            await step('organize-enter');
+            await quit();
+            console.log('폴더에서 책 한 권을 선택해 메타데이터를 수정하고 중복된 추가일과 편집일을 확인했습니다.');
         }
     } finally {
         if (child && child.exitCode === null && child.signalCode === null) {

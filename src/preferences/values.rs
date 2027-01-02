@@ -1,6 +1,7 @@
 //! Keep only the fields owned by this panel in memory. API keys and the
 //! library tree have their own editors and never pass through this draft.
 use crate::{launch::viewer::TYPES,settings::Motion,work::renamer::Options};
+use crate::custom_media::{Collection, Kind};
 use std::collections::BTreeMap;
 use anyhow::{Result,ensure};
 use serde::{Serialize,Deserialize};
@@ -16,6 +17,8 @@ pub(crate) struct Values {
     pub font_scale:u16,
     pub motion_preference:Motion,
     pub comic_button_sound:bool,
+    pub loading_images: Collection,
+    pub completion_sounds: Collection,
     // Earlier Rust builds stored a local override. It belongs to the workspace
     // until the user explicitly chooses how both apps should animate.
     #[serde(skip)]
@@ -33,6 +36,7 @@ impl Default for Values {
     fn default()->Self {
         Self{language:"ko".into(),font_family:"Noto Sans KR".into(),font_scale:100,
             motion_preference:Motion::Full,comic_button_sound:true,local_motion:None,
+            loading_images:Collection::default(),completion_sounds:Collection::default(),
             viewer_paths:BTreeMap::new(),hardware_acceleration:true,pass_skip_meta:false,telemetry_error_reports:true,
             telemetry_usage_stats:true,archive:Options::default()}
     }
@@ -55,6 +59,8 @@ impl Values {
         Self{language:lang.to_owned(),viewer_paths,font_family:crate::interface::canonical(font).to_owned(),font_scale:scale as u16,archive,
             motion_preference:Motion::preference(raw["motion_preference"].as_str().unwrap_or_default()),local_motion:None,
             comic_button_sound:flag("comic_button_sound",true),
+            loading_images:Collection::read(&raw["loading_images"], Kind::Image),
+            completion_sounds:Collection::read(&raw["completion_sounds"], Kind::Sound),
             hardware_acceleration:flag("hardware_acceleration",true),pass_skip_meta:flag("pass_skip_meta",false),
             telemetry_error_reports:flag("telemetry_error_reports",true),telemetry_usage_stats:flag("telemetry_usage_stats",true)}
     }
@@ -130,6 +136,32 @@ impl Values {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn media_lists_merge_independently_and_detect_stale_deletions() -> Result<()> {
+        let image = "c38536e44c7846ffa591dc7bf436596f.gif";
+        let mut raw = json!({"completion_sound":"complete.wav","play_sound":false,
+            "loading_images":{"selected":image,"items":[{"id":image,"name":"달.gif"}]}});
+        let old = Values::read(&raw);
+        assert_eq!(old.loading_images.index(), Some(0));
+        let mut next = old.clone();
+        next.completion_sounds.random = true;
+        raw["loading_images"]["random"] = true.into();
+        let saved = next.commit(&old, &mut raw)?;
+        assert!(saved.loading_images.random && saved.completion_sounds.random);
+        assert_eq!(saved.archive, old.archive);
+        assert!(!saved.requires_reset(&old));
+        let mut latest = next.clone();
+        latest.completion_sounds.random = false;
+        let merged = Values::reconcile(&saved, &next, &latest)?;
+        assert!(merged.loading_images.random && !merged.completion_sounds.random);
+        assert_eq!(merged.loading_images.selected.as_deref(), Some(image));
+        next.loading_images = Collection::default();
+        let before = raw.clone();
+        assert!(next.commit(&old, &mut raw).is_err());
+        assert_eq!(raw, before);
+        Ok(())
+    }
 
     #[test]
     fn comic_button_sound_is_independent_of_completion_notifications() -> Result<()> {

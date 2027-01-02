@@ -168,16 +168,26 @@ impl Default for Policy {
     fn default()->Self {Self::read(&Value::Null)}
 }
 
-fn secret(keys:&Value,k:Key)->&str {
+fn stored_key(keys:&Value,k:Key)->&str {
     let alias=if keys["ai_provider"]=="OpenAI" {"ai_openai_key"} else {"ai_gemini_key"};
     let legacy=k==alias && keys.get("ai_gemini_key").is_none() && keys.get("ai_openai_key").is_none();
-    let token=keys[if legacy {"ai_key"} else {k}].as_str().unwrap_or_default().trim();
+    keys[if legacy {"ai_key"} else {k}].as_str().unwrap_or_default().trim()
+}
+
+fn secret(keys:&Value,k:Key)->&str {
+    let token = stored_key(keys, k);
     if k=="hardcover" && token.split_whitespace().next().is_some_and(|s|s.eq_ignore_ascii_case("Bearer")) {
         token[6..].trim()
     } else {token}
 }
 
 impl Policy {
+    // The protected settings fields show exactly what was saved, including
+    // an optional Bearer prefix. Only requests strip that prefix.
+    pub(crate) fn editor_keys(value: &Value) -> [String; API_FIELDS.len()] {
+        API_FIELDS.map(|(key, _)| stored_key(&value["api_keys"], key).to_owned())
+    }
+
     pub fn read(v:&Value)->Self {
         let keys=&v["api_keys"];
         let mut rules=BTreeMap::new();

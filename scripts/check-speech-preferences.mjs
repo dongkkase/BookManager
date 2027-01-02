@@ -97,6 +97,14 @@ export async function checkSpeechPreferences({ run, source, config }) {
         assert.equal(both.error,false);
         assert.equal(both.dirty,false);
         assert.deepEqual(both.speech.present,[true,false]);
+        assert.equal(both.savedInputs[8],true);
+        assert.equal(both.savedInputs[1],true);
+        assert.equal((await run('tts-drag-key')).partialSelection,true);
+        const shown = await run('tts-show-key');
+        assert.equal(shown.dirty,false);
+        assert.equal(shown.savedInputs[8],true);
+        assert.deepEqual(shown.edits,[0,1]);
+        assert.equal((await run('tts-quick-drag-key')).partialSelection,true);
         const keys={ ...initial.api_keys, tts_openai_key:'fixture-speech', google:'fixture-google' };
         assert.deepEqual(config().api_keys,keys);
         await run('services');
@@ -106,8 +114,12 @@ export async function checkSpeechPreferences({ run, source, config }) {
         await run('cancel');
 
         assert.deepEqual((await open()).present,[true,false]);
-        assert.equal((await run('tts-clear')).speech.staged[0],false);
-        assert.equal((await run('tts-clear')).dirty,false);
+        const cleared = await run('tts-clear');
+        assert.equal(cleared.speech.staged[0],false);
+        assert.equal(cleared.savedInputs[8],false);
+        const restored = await run('tts-clear');
+        assert.equal(restored.dirty,false);
+        assert.equal(restored.savedInputs[8],true);
         await run('tts-clear');
         const changed={ ...config(), api_keys:{ ...config().api_keys,tts_openai_key:'concurrent' } };
         write(changed);

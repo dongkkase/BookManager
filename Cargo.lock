@@ -708,6 +708,7 @@ dependencies = [
  "ogg_pager",
  "opus-decoder",
  "percent-encoding",
+ "pic-scale",
  "png",
  "prost",
  "qrcode",

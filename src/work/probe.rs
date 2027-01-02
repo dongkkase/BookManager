@@ -217,8 +217,9 @@ impl Desk {
         let movement=|position|PlatformInput::MouseMove(MouseMoveEvent {position,pressed_button:Some(MouseButton::Left),modifiers});
         let up=|position|PlatformInput::MouseUp(MouseUpEvent {position,button:MouseButton::Left,click_count:1,modifiers});
         if let Some(mode) = op.strip_prefix("organize-gesture-field-") {
-            if mode == "meta-release" {
+            if matches!(mode, "meta-release" | "meta-quick-release") {
                 let end = self.metadata_editor_corner(cx) - point(px(1.), px(5.));
+                if mode == "meta-quick-release" { return vec![up(end)]; }
                 return vec![movement(end), up(end)];
             }
             let start = if mode == "address" {

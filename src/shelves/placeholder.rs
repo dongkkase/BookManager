@@ -109,11 +109,7 @@ impl Desk {
         match self.placeholders.picture(directory) {
             Some(asset) => {
                 let side = (width.min(height) - 2.).max(1.);
-                if light > 0. {
-                    frame.child(self.shelf_image(asset, light, [side, side], 0., || ObjectFit::Contain))
-                } else {
-                    frame.child(img(asset).size(px(side)).flex_none())
-                }
+                frame.child(img(asset).size(px(side)).flex_none())
             }
             None => frame.child(icon(if directory { "Folder" } else { "BookOpen" }, width * 0.56, c.accent)),
         }

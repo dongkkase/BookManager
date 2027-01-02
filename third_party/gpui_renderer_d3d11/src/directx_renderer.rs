@@ -744,11 +744,12 @@ impl D3D11Renderer {
     fn upload_scene_buffers(&mut self, scene: &Scene) -> Result<()> {
         let devices = self.devices.as_ref().context("devices missing")?;
 
+        let cards = crate::card::Instances::new(scene);
         if !scene.shadows.is_empty() {
             self.pipelines.shadow_pipeline.update_buffer(
                 &devices.device,
                 &devices.device_context,
-                &scene.shadows,
+                &cards.shadows,
             )?;
         }
 
@@ -756,7 +757,7 @@ impl D3D11Renderer {
             self.pipelines.quad_pipeline.update_buffer(
                 &devices.device,
                 &devices.device_context,
-                &scene.quads,
+                &cards.quads,
             )?;
         }
 
@@ -805,7 +806,7 @@ impl D3D11Renderer {
             self.pipelines.mono_sprites.update_buffer(
                 &devices.device,
                 &devices.device_context,
-                &scene.monochrome_sprites,
+                &cards.monochrome_sprites,
             )?;
         }
 
@@ -813,7 +814,7 @@ impl D3D11Renderer {
             self.pipelines.subpixel_sprites.update_buffer(
                 &devices.device,
                 &devices.device_context,
-                &scene.subpixel_sprites,
+                &cards.subpixel_sprites,
             )?;
         }
 
@@ -821,7 +822,7 @@ impl D3D11Renderer {
             self.pipelines.poly_sprites.update_buffer(
                 &devices.device,
                 &devices.device_context,
-                &scene.polychrome_sprites,
+                &cards.polychrome_sprites,
             )?;
         }
 

@@ -136,8 +136,7 @@ impl Candidate {
 
     pub fn preview(&self)->Result<Picture> {
         let image=bitmap::decode(&self.bytes()?)?;
-        let (width,height)=image.dimensions();
-        Ok(art::texture(image.thumbnail(width.min(550),height.min(760)).into_rgba8()))
+        Ok(art::texture(leaf::thumbnail::fit_cover(image, (550, 760)).into_rgba8()))
     }
 }
 

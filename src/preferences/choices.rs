@@ -26,10 +26,12 @@ impl Panel {
     }
 
     pub(super) fn sync_choices(&mut self, w: &Window, automated: bool) {
+        if !matches!(self.selected, Some((List::Sound, _))) { self.media.audition = None; }
         let Some(popup) = self.popup.get_mut() else { return; };
         if self.scroll.offset().y != popup.origin || popup.viewport != w.viewport_size()
             || !automated && popup.active && !w.is_window_active() {
             self.selected = None;
+            self.media.audition = None;
             self.popup.get_mut().take();
         }
     }
@@ -40,16 +42,24 @@ impl Panel {
     }
 }
 
+impl List {
+    pub(super) fn row_height(self) -> f32 {
+        interface::size(28.).max(if self == List::Loading { 58. } else { 35. })
+    }
+}
+
 struct Rows {
     count: usize,
     row: f32,
     title: f32,
+    divider: Option<usize>,
 }
 
 impl Rows {
     fn top(&self, index: usize) -> f32 {
         let groups = 1 + usize::from(index >= interface::BUNDLED.len() && self.count > interface::BUNDLED.len());
-        self.row * index as f32 + self.title * groups as f32
+        let divider = if self.divider.is_some_and(|first| index >= first) { 9. } else { 0. };
+        self.row * index as f32 + self.title * groups as f32 + divider
     }
 
     fn reveal(&self, cursor: usize, scroll: f32, height: f32) -> f32 {
@@ -85,13 +95,15 @@ impl Desk {
         let values = p.titles(list);
         let rows = Rows {
             count: values.len(),
-            row: interface::size(28.).max(35.),
+            divider: list.uploads().map(|(_, i)| i).filter(|&i| i < values.len()),
+            row: list.row_height(),
             title: if list == List::Font { 16. + leading(interface::size(12.), 1.4) } else { 0. },
         };
         let cursor = p.selected.map(|(_, i)| i).or(popup.cursor)?;
         let selected = p.index(list);
         let available = (self.width - 16.).max(1.);
-        let width = f32::from(field.size.width).max(146.).min(available);
+        let minimum = if list.uploads().is_some() { 288. } else { 146. };
+        let width = f32::from(field.size.width).max(minimum).min(available);
         let left = f32::from(field.left()).clamp(8., self.width.max(width + 16.) - width - 8.);
         let full = rows.top(rows.count) + 12.;
         let above = f32::from(field.top()) - 12.;
@@ -113,7 +125,7 @@ impl Desk {
         // Font lists may have hundreds of items. Only build visible rows
         // and keep group headings outside the selectable option indices.
         let mut content = col().w_full().relative().flex_none().h(px(rows.top(rows.count)));
-        let first = ((offset - 2. * rows.title - 5.) / rows.row).floor().max(0.) as usize;
+        let first = ((offset - 2. * rows.title - 14.) / rows.row).floor().max(0.) as usize;
         let end = ((offset + height) / rows.row).ceil() as usize + 1;
         popup.effects.retain(first..end);
         let pointer = w.mouse_position() - point(px(0.), self.titlebar);
@@ -126,6 +138,10 @@ impl Desk {
                 } else { interface::tr("시스템 폰트") };
                 content = content.child(row().absolute().top(px(y - rows.title)).h(px(rows.title))
                     .px(px(8.)).child(label(title.to_owned(), 12., 650., c.muted)));
+            }
+            if rows.divider == Some(i) {
+                content = content.child(div().absolute().top(px(y - 5.)).left(px(8.)).right(px(8.))
+                    .h(px(1.)).bg(rgb(c.line)));
             }
             let current = i == cursor;
             // Keyboard navigation changes the active option but does not
@@ -140,7 +156,50 @@ impl Desk {
                 .child(center().size(px(14.)).flex_none().when(selected == i, |n| n.child(icon("Check", 14., c.accent))))
                 .child(div().flex_1().min_w_0().truncate().font(interface::ui_font(450.))
                     .text_size(px(interface::size(13.))).line_height(px(leading(interface::size(13.), 1.4)))
-                    .child(view::choice_name(list, value)));
+                    .child(list.display(i, value)));
+            let uploaded = rows.divider.is_some_and(|first| i >= first);
+            let item = match list {
+                List::Loading => {
+                    let file = i.checked_sub(1).map(|n| p.draft.loading_images.items[n].file(Kind::Image, p.media_root()));
+                    let animate = open && !reduced && (if p.keyboard_nav { current } else { pointed });
+                    item.child(custom_media::loading::Swatch { file, animate })
+                }
+                List::Sound => {
+                    let active = p.media.audition.as_ref().is_some_and(|a| a.index == i);
+                    let title = interface::tr(if active { "미리 듣기 정지" } else { "미리 듣기" });
+                    let play = center().size(px(26.)).rounded(px(6.)).flex_none()
+                        .child(icon(if active { "Square" } else { "Play" }, 15., c.accent))
+                        .id(("pref-preview-sound", i))
+                        .when(open && !p.saving && p.media.busy.is_none(), |b| b.cursor_pointer()
+                            .hover(move |n| n.bg(rgb(mix(c.card, c.accent, 0.12))))
+                            .active(move |n| n.bg(rgb(mix(c.card, c.accent, 0.21))))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                cx.stop_propagation();
+                                s.prefs.keyboard_nav = false;
+                                s.preview_chime(i, cx);
+                                cx.notify();
+                            })));
+                    item.child(explain(play, format!("{title} · Shift+Space"), c))
+                }
+                _ => item,
+            };
+            let item = if uploaded {
+                let remove = center().size(px(26.)).rounded(px(6.)).flex_none()
+                    .child(icon("Trash2Outline", 15., c.danger)).id(("pref-delete-upload", i))
+                    .when(open && !p.saving && p.media.busy.is_none(), |b| b.cursor_pointer()
+                        .hover(move |n| n.bg(rgb(mix(c.card, c.danger, 0.12))))
+                        .active(move |n| n.bg(rgb(mix(c.card, c.danger, 0.21))))
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            cx.stop_propagation();
+                            s.prefs.keyboard_nav = false;
+                            s.prefs.delete_media(list, i);
+                            cx.notify();
+                        })));
+                item.pr(px(5.)).child(explain(remove, format!("{} · {value}", interface::tr("삭제")), c))
+            } else if list.uploads().is_some() {
+                // Reserve the delete column so all previews line up.
+                item.pr(px(5.)).child(div().w(px(26.)).flex_none())
+            } else { item };
             content = content.child(item.id(("pref-choice", i)).when(open, |n| n.cursor_pointer()
                 .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(|_, _: &bool, _, cx| cx.notify()))

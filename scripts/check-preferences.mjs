@@ -1,7 +1,8 @@
 // Only the disposable catalog created by check-interop.mjs is writable.
 import assert from 'node:assert/strict';
 import { basename,dirname,join } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { copyFileSync,existsSync,readFileSync,readdirSync,writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export async function checkMotion({run,config,source}) {
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source)==='catalog');
@@ -48,7 +49,150 @@ export async function checkMotion({run,config,source}) {
     console.log('애니메이션 · 적용·취소, 동시 변경, 저장 중 재편집과 빠른 설정을 확인했습니다.');
 }
 
+async function checkCustomMedia({run,config,source}) {
+    const temp = dirname(source);
+    assert.ok(basename(temp).startsWith('bm-interop-') && basename(source) === 'catalog');
+    const assets = fileURLToPath(new URL('../assets/', import.meta.url));
+    for (const [file, original] of [['자유 그림.gif','working.gif'], ['표지.png','app.png'],
+        ['알림.wav','comic-click.wav'], ['Default.wav','comic-click.wav']]) {
+        copyFileSync(join(assets, original), join(temp, file));
+    }
+    writeFileSync(join(temp, 'broken.gif'), 'invalid');
+    const old = config();
+    const images = join(source, 'loading-images');
+    const sounds = join(source, 'notification-sounds');
+    const write = value => writeFileSync(join(source, 'config.json'), JSON.stringify(value));
+    const tab = async count => {
+        let result;
+        for (let i=0; i<count; i++) result = await run('press-tab');
+        return result.form.focus;
+    };
+    try {
+        write({...old, language: 'ko', font_scale: 100, play_sound: true, completion_sound: 'Default.wav'});
+        const defaults = (await run('open')).media;
+        assert.deepEqual(defaults.loading, {index:0,count:1,name:'레인보우캣'});
+        assert.deepEqual(defaults.chime, {index:0,count:15,name:'Default'});
+        const invalid = await run('upload-invalid');
+        assert.ok(invalid.media.invalid && !invalid.dirty);
+        assert.equal((await run('upload-image')).media.loading.name, '자유 그림.gif');
+        assert.equal((await run('upload-sound')).media.chime.name, '알림.wav');
+        await run('cancel');
+        assert.deepEqual(readdirSync(images), []);
+        assert.deepEqual(readdirSync(sounds), []);
+
+        await run('open');
+        assert.equal(await tab(10), 'Body(6)');
+        assert.deepEqual((await run('drop-sounds')).media.chime, {index:16,count:17,name:'Default.wav'});
+        assert.equal(await tab(1), 'Body(7)');
+        await run('press-space');
+        const last = await run('press-end');
+        assert.equal(last.form.selection, 16);
+        const heard = await run('preview-previous');
+        assert.equal(heard.audition, 15);
+        assert.deepEqual(heard.media, last.media);
+        assert.ok(heard.list && heard.form.selection === 16);
+        assert.equal((await run('preview-previous')).audition, null);
+        assert.equal((await run('press-shift-space')).audition, 16);
+        await run('press-home');
+        const builtin = await run('preview-first');
+        assert.equal(builtin.audition, 0);
+        assert.ok(builtin.list && builtin.form.selection === 0);
+        assert.deepEqual(builtin.media, last.media);
+        assert.equal((await run('press-escape')).audition, null);
+        await run('press-space');
+        await run('press-end');
+        const removed = await run('remove-last');
+        assert.ok(removed.list && removed.media.chime.count === 16 && removed.media.chime.index === 0);
+        assert.equal((await run('press-enter')).media.chime.name, '알림.wav');
+        assert.equal(await tab(1), 'Body(8)');
+        assert.deepEqual((await run('click-shuffle')).media.random, [false,true]);
+        assert.deepEqual((await run('press-space')).media.random, [false,false]);
+        assert.equal(await tab(4), 'Body(12)');
+        // A failed batch must not keep the valid first image or undo an
+        // earlier audio selection. Retrying the same paths should work.
+        writeFileSync(join(temp, '표지.png'), 'invalid');
+        const incomplete = await run('drop-images');
+        assert.ok(incomplete.media.invalid && incomplete.media.loading.count === 1);
+        assert.equal(incomplete.media.chime.name, '알림.wav');
+        assert.deepEqual(readdirSync(images), []);
+        copyFileSync(join(assets, 'app.png'), join(temp, '표지.png'));
+        assert.deepEqual((await run('drop-images')).media.loading, {index:2,count:3,name:'표지.png'});
+        assert.equal(await tab(1), 'Body(13)');
+        await run('press-space');
+        const gallery = await run('press-end');
+        assert.ok(gallery.form.choiceHeight >= 3 * 58);
+        assert.deepEqual((await run('press-up')).media, gallery.media);
+        await run('press-end');
+        const popped = await run('remove-last');
+        assert.ok(popped.list && popped.media.loading.count === 2 && popped.media.loading.index === 0);
+        await run('press-home');
+        assert.equal((await run('press-delete')).media.loading.count, 2);
+        await run('press-end');
+        assert.equal((await run('press-enter')).media.loading.name, '자유 그림.gif');
+        assert.equal(await tab(1), 'Body(14)');
+        assert.deepEqual((await run('click-shuffle')).media.random, [true,false]);
+        const applied = await run('apply');
+        assert.ok(!applied.error && !applied.dirty);
+        const saved = config();
+        assert.ok(saved.loading_images.random && !saved.completion_sounds.random);
+        assert.equal(saved.completion_sound, 'Default.wav');
+        const image = join(images, saved.loading_images.selected);
+        const sound = join(sounds, saved.completion_sounds.selected);
+        assert.ok(readFileSync(image).equals(readFileSync(join(temp,'자유 그림.gif'))));
+        assert.ok(readFileSync(sound).equals(readFileSync(join(temp,'알림.wav'))));
+
+        await run('cancel');
+        assert.deepEqual((await run('open')).media, applied.media);
+        assert.deepEqual((await run('shuffle-sounds')).media.random, [true,true]);
+        assert.deepEqual((await run('shuffle-images')).media.random, [false,true]);
+        await run('sounds');
+        assert.equal((await run('press-backspace')).media.chime.count, 15);
+        await run('escape');
+        await run('loading-images');
+        assert.equal((await run('press-delete')).media.loading.count, 1);
+        await run('cancel');
+        assert.ok(existsSync(image) && existsSync(sound));
+        assert.deepEqual((await run('open')).media, applied.media);
+
+        // A competing edit can reject Apply. Reload must restore both the
+        // removed entry and its file, and discard the uncommitted upload.
+        await run('sounds');
+        await run('press-backspace');
+        await run('escape');
+        await run('upload-image');
+        assert.equal(readdirSync(images).length, 2);
+        write({...saved, completion_sounds: {...saved.completion_sounds, random: true}});
+        const conflict = await run('apply');
+        assert.ok(conflict.error && conflict.dirty && existsSync(sound));
+        const restored = await run('read');
+        assert.deepEqual(restored.media, {...applied.media, random: [true,true]});
+        assert.deepEqual(readdirSync(images), [saved.loading_images.selected]);
+        assert.ok(readFileSync(sound).equals(readFileSync(join(temp,'알림.wav'))));
+        const muted = await run('sound');
+        assert.equal(muted.media.actions, 17);
+        assert.deepEqual(muted.media.random, [true,true]);
+        await run('sound');
+        await run('sounds');
+        await run('press-backspace');
+        await run('escape');
+        await run('loading-images');
+        await run('press-delete');
+        await run('escape');
+        const cleared = await run('apply');
+        assert.ok(!cleared.dirty && !cleared.error);
+        assert.deepEqual(cleared.media.chime, defaults.chime);
+        assert.deepEqual(cleared.media.loading, defaults.loading);
+        assert.deepEqual(readdirSync(images), []);
+        assert.deepEqual(readdirSync(sounds), []);
+        assert.ok(existsSync(join(temp,'자유 그림.gif')) && existsSync(join(temp,'알림.wav')));
+        await run('cancel');
+    } finally {
+        write(old);
+    }
+}
+
 export async function checkPreferences({run,config,source}) {
+    await checkCustomMedia({run,config,source});
     await checkMotion({run,config,source});
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source)==='catalog');
     const old = config();
@@ -91,7 +235,9 @@ export async function checkPreferences({run,config,source}) {
     assert.ok(!cancelledScale.list && !cancelledScale.dirty);
     await run('press-shift-tab');
     assert.equal((await run('press-shift-tab')).form.focus, 'Body(0)');
-    for (let i=1;i<=7;i++) {
+    const lastGeneral = initial.media.actions - 1;
+    assert.equal(lastGeneral, 19);
+    for (let i=1;i<=lastGeneral;i++) {
         const item = await run('press-tab');
         assert.equal(item.form.focus,'Body('+i+')');
         assert.ok(item.form.visible,'general preference '+i);
@@ -100,11 +246,11 @@ export async function checkPreferences({run,config,source}) {
             assert.ok(!muted.comicSound && muted.sound && muted.dirty);
             assert.ok((await run('press-space')).comicSound);
         }
-        if (i===7 && item.scrollMax>item.paneHeight*0.2) {
+        if (i===lastGeneral && item.scrollMax>item.paneHeight*0.2) {
             assert.equal(item.scrollY,-item.scrollMax);
         }
     }
-    for (let i=6;i>=0;i--) {
+    for (let i=lastGeneral-1;i>=0;i--) {
         const item = await run('press-shift-tab');
         assert.equal(item.form.focus,'Body('+i+')');
         assert.ok(item.form.visible,'previous general preference '+i);

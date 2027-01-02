@@ -91,6 +91,8 @@ pub(super) struct Recipe {
     pub flip_y:bool,
     pub crop:Area,
     pub size:Size,
+    // Keep the output scale independent of rounded intermediate crops.
+    uncropped: (f64, f64),
     pub filter:usize,
     pub adjust:[i16;5],
     pub masks:Vec<Mask>,
@@ -102,7 +104,8 @@ pub(super) struct Recipe {
 
 impl Recipe {
     pub fn new(source:Size)->Self {
-        Self{source,turns:0,flip_x:false,flip_y:false,crop:Area::FULL,size:limited(source),filter:0,
+        let size = limited(source);
+        Self{source,turns:0,flip_x:false,flip_y:false,crop:Area::FULL,size,uncropped:(size.0 as f64, size.1 as f64),filter:0,
             adjust:[0;5],masks:Vec::new(),border:0,color:0xffffff,width:12,radius:24}
     }
 
@@ -118,6 +121,7 @@ impl Recipe {
                 self.turns=(self.turns+1)%4;
                 std::mem::swap(&mut self.flip_x,&mut self.flip_y);
                 std::mem::swap(&mut self.size.0,&mut self.size.1);
+                std::mem::swap(&mut self.uncropped.0, &mut self.uncropped.1);
             }
             Transform::Horizontal=>self.flip_x = !self.flip_x,
             Transform::Vertical=>self.flip_y = !self.flip_y,
@@ -129,13 +133,18 @@ impl Recipe {
         let n=n.clamp(1,MAX_SIDE);
         let scaled=|a:u32,b:u32|if aspect.is_some() {(a as f64*n as f64/b as f64).round() as u32} else {a};
         let (width, height) = if axis == 0 { (n, scaled(h, w)) } else { (scaled(w, h), n) };
-        if width <= MAX_SIDE && height <= MAX_SIDE { self.size = (width.max(1), height.max(1)); }
+        if width <= MAX_SIDE && height <= MAX_SIDE {
+            let next = (width.max(1), height.max(1));
+            if next.0 != self.size.0 { self.uncropped.0 = next.0 as f64 / self.crop.w as f64; }
+            if next.1 != self.size.1 { self.uncropped.1 = next.1 as f64 / self.crop.h as f64; }
+            self.size = next;
+        }
     }
 
     pub fn recrop(&mut self,area:Area) {
         let r=area.clamp();
-        let scale = |n: u32, next: f32, before: f32| ((n as f64 * next as f64 / before as f64).round() as u32).max(1);
-        self.size = (scale(self.size.0, r.w, self.crop.w), scale(self.size.1, r.h, self.crop.h));
+        let scale = |full: f64, portion: f32| ((full * portion as f64).round() as u32).max(1);
+        self.size = (scale(self.uncropped.0, r.w), scale(self.uncropped.1, r.h));
         self.crop=r;
     }
 }

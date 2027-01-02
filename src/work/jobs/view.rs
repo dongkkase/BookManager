@@ -1,8 +1,11 @@
 //! The modal owns its timer, prepared frames and textures. Rendering it
 //! never opens a book, takes a database lock or decodes a thumbnail.
 use super::*;
-use super::rail::{Card,Mode};
+use super::rail::{Card, Mode, Thumbnail};
 use image::AnimationDecoder;
+
+mod slide;
+use slide::Tile;
 
 #[derive(Clone)]
 struct WorkingFrame {
@@ -75,32 +78,6 @@ impl Animation {
     }
 }
 
-struct Tile{
-    item:Card,
-    texture:Option<art::Picture>,
-    shift:Option<f32>,
-}
-
-// GPUI clips rectangular layers. Subdivide only the short fading ends of
-// the rail, leaving each interior cover and its caption in one layer.
-fn rail_mask(stage: f32, fade: f32, x: f32, width: f32) -> impl Iterator<Item = (f32, f32, f32)> {
-    const STEPS: usize = 28;
-    let start = if x >= fade { STEPS } else { 0 };
-    let end = if x + width <= stage - fade { STEPS } else { 2 * STEPS };
-    (start..=end).filter_map(move |i| {
-        let (left, right, alpha) = if i == STEPS {
-            (fade, stage - fade, 1.)
-        } else {
-            let step = i.min(2 * STEPS - i);
-            let a = (fade * step as f32 / STEPS as f32).round();
-            let b = (fade * (step + 1) as f32 / STEPS as f32).round();
-            let opacity = (a + b) * 0.5 / fade;
-            if i < STEPS { (a, b, opacity) } else { (stage - b, stage - a, opacity) }
-        };
-        (right > x && left < x + width && right > left).then_some((left, right, alpha))
-    })
-}
-
 // Continue a width transition from its displayed value when the worker
 // reports another batch before the previous 150 ms transition has ended.
 #[derive(Default)]
@@ -152,7 +129,7 @@ pub(super) struct Panel{
     status:Notice,
     footer: FooterProgress,
     start:Instant,
-    changed:Instant,
+    leaving: Option<Tile>,
     reduced:bool,
     theme: Colors,
     #[cfg(feature = "visual-checks")]
@@ -163,6 +140,7 @@ pub(super) struct Panel{
     cards:Vec<Tile>,
     placeholder: Option<art::Picture>,
     animation:Option<Animation>,
+    custom: Option<Entity<custom_media::loading::Instance>>,
     index:usize,
     decoding:bool,
     closed:bool,
@@ -172,10 +150,12 @@ pub(super) struct Panel{
 
 impl Panel{
     #[cfg(feature="visual-checks")]
-    pub(super) fn report(&self)->serde_json::Value{
+    pub(super) fn report(&self, cx: &App)->serde_json::Value{
         let n=self.signal.snapshot();
+        let custom = self.custom.as_ref().map(|file| file.read(cx).probe(cx));
         serde_json::json!({"mode":format!("{:?}",self.mode),"update":matches!(self.kind,Kind::Update(_)),"reduced":self.reduced,
-            "frames":self.animation.as_ref().map_or(0,|a|a.frames.len()),"count":self.cards.len(),
+            "frames":self.animation.as_ref().map_or_else(|| custom.as_ref().map_or(0, |v| v.1), |a| a.frames.len()),
+            "customImage":custom.map(|v| v.0),"count":self.cards.len(),
             "images":self.cards.iter().filter(|tile|tile.texture.is_some()).count(),
             "focused":self.focused, "visibleFocus":self.focus_visible, "over":self.stop_hovered, "current":self.current_name(),"cancelled":n.stopped,"finishing":n.finishing,
             "fraction":n.fraction(),"footer":self.footer(),"uptime":self.start.elapsed().as_millis()})
@@ -194,7 +174,8 @@ impl Panel{
         let reduced=cx.global::<settings::Motion>().reduced(cx);
         let start=Instant::now();
         let files = matches!(kind, Kind::Files(_) | Kind::Tags(_));
-        let animation = if files { Animation::initial(reduced) } else { None };
+        let custom = if files { custom_media::loading::Instance::start(reduced, cx) } else { None };
+        let animation = if files && custom.is_none() { Animation::initial(reduced) } else { None };
         if !reduced && let Some(still) = &animation {
             let first = still.frames[0].1.clone();
             cx.spawn_in(w, async move |weak, cx| {
@@ -223,19 +204,18 @@ impl Panel{
         footer.update(status.fraction(), start, reduced);
         let focused = files && kind.has_stop_button() && !status.finishing && !status.stopped;
         let focus_visible = (focused || matches!(kind, Kind::Update(_))) && w.last_input_was_keyboard();
-        Self{kind,signal,start,changed:start,reduced,mode:Mode::Files,status,footer,cards:vec![],
+        Self{kind,signal,start,leaving:None,reduced,mode:Mode::Files,status,footer,cards:vec![],
             #[cfg(feature = "visual-checks")]
             stop_center: Default::default(),
             theme, placeholder, stop_hovered: false, stop_effect: style::Visibility::new(focus_visible),
-            animation,index:0,decoding:false,closed:false,focused,focus_visible}
+            animation,custom,index:0,decoding:false,closed:false,focused,focus_visible}
     }
 
     pub fn close(&mut self,w:&mut Window,cx:&mut Context<Self>){
         self.closed=true;
+        self.custom=None;
         if let Some(feed)=&self.signal.feed{feed.lock().unwrap_or_else(|e|e.into_inner()).clear();}
-        for tile in self.cards.drain(..){
-            if let Some(pic)=tile.texture{cx.drop_image(pic,Some(w));}
-        }
+        for tile in self.cards.drain(..).chain(self.leaving.take()) { tile.release(w, cx); }
         if let Some(animation)=self.animation.take(){
             for (_, frame) in animation.frames {
                 cx.drop_image(frame.picture, Some(w));
@@ -370,35 +350,21 @@ impl Panel{
                 cx.notify();
             }
         }
-        if !self.decoding && self.cards.iter().any(|c|c.texture.is_none() && c.item.image.is_some()){
+        self.retire_card(w, cx);
+        if !self.decoding && self.cards.iter().any(|c| c.pending) {
             self.decode(w,cx);
         }
-        if self.cards.is_empty() && let Some(a)=&self.animation{
+        if !self.cards.iter().any(Tile::visible) && let Some(a)=&self.animation{
             let index=a.at(elapsed);
             if self.index!=index{self.index=index;cx.notify();}
         }
     }
 
-    fn update_cards(&mut self,cards:Vec<Card>,w:&mut Window,cx:&mut Context<Self>){
-        let mut old=std::mem::take(&mut self.cards);
-        let delta=(cards.len() as f32-old.len() as f32)*0.5;
-        let mut repositioned=false;
-        for (i,item) in cards.into_iter().enumerate(){
-            let j=old.iter().position(|v|v.item.key==item.key);
-            let texture=j.filter(|&n|old[n].item.version==item.version).and_then(|n|old[n].texture.take());
-            let shift=j.map(|n|n as f32-i as f32+delta);
-            repositioned|=shift!=Some(0.);
-            self.cards.push(Tile{item,texture,shift});
-        }
-        for tile in old{
-            if let Some(pic)=tile.texture{cx.drop_image(pic,Some(w));}
-        }
-        if repositioned{self.changed=Instant::now();}
-    }
-
     fn decode(&mut self,w:&mut Window,cx:&mut Context<Self>){
-        let pending=self.cards.iter().filter(|c|c.texture.is_none()).filter_map(|tile|
-            Some((tile.item.version,tile.item.image.clone()?))).collect::<Vec<_>>();
+        let pending = self.cards.iter().filter(|c| c.pending).filter_map(|tile| {
+            let Thumbnail::Encoded(bytes) = tile.item.image.as_ref()? else { return None; };
+            Some((tile.item.version, bytes.clone()))
+        }).collect::<Vec<_>>();
         self.decoding=true;
         let work=cx.background_spawn(async move{
             pending.into_iter().map(|(id,bytes)|{
@@ -408,7 +374,7 @@ impl Panel{
         });
         cx.spawn_in(w,async move|weak,cx|{
             let decoded=work.await;
-            let _=weak.update(cx,|s,cx|{
+            let _=weak.update_in(cx,|s,w,cx|{
                 if s.closed{return;}
                 s.decoding=false;
                 for (version,picture) in decoded{
@@ -419,7 +385,9 @@ impl Panel{
                                 feed.lock().unwrap_or_else(|e|e.into_inner()).failed(version);
                             }
                         }
-                        tile.texture=picture;
+                        if let Some(old) = tile.decoded(picture) {
+                            cx.drop_image(old, Some(w));
+                        }
                     }
                 }
                 cx.notify();
@@ -427,11 +395,13 @@ impl Panel{
         }).detach();
     }
 
-    fn visual(&self,width:f32,height:f32,w:&mut Window)->Div{
-        if self.cards.is_empty(){
+    fn visual(&self,width:f32,height:f32,w:&mut Window,cx:&App)->Div{
+        if !self.cards.iter().any(Tile::visible) {
             let size=150f32.min(width*0.38).min(height*0.21);
             let mut box_=center().size(px(size));
-            if let Some((_,frame))=self.animation.as_ref().and_then(|a|a.frames.get(self.index)){
+            if let Some(image) = &self.custom {
+                box_ = box_.child(image.read(cx).element("custom-work-image", cx));
+            } else if let Some((_,frame))=self.animation.as_ref().and_then(|a|a.frames.get(self.index)){
                 let scan = self.mode != Mode::Files;
                 box_ = box_.relative().when(self.reduced, |el| el.bg(rgb(0xfcf9f2)).rounded(px(size * 0.2))
                     .when(scan, |el| el.shadow(shadow(0x00000085, 12., 22.))));
@@ -445,72 +415,12 @@ impl Panel{
                 box_=box_.child(icon("FolderSync",42.,0xd2ecff));
             }
             if self.mode == Mode::Files {
-                return box_.flex_none().when(!self.reduced, |n| n.mb(px((-height * 0.04).max(-28.))));
+                return box_.flex_none().when(!self.reduced && self.custom.is_none(), |n| n.mb(px((-height * 0.04).max(-28.))));
             }
-            return col().items_center().justify_end().flex_none().h(px(306f32.min(height * 0.43))).child(box_);
+            let pending_height = if self.mode == Mode::Index { 150. } else { 309. * (height / 620.).clamp(0.5, 1.) };
+            return center().flex_none().w_full().h(px(pending_height)).child(box_);
         }
-        let scan = self.mode != Mode::Files;
-        let stage=if scan{810f32.min(width*0.9)}else{720f32.min(width-64.)};
-        let h = if scan { 297f32.min(height * 0.42) } else { 220. };
-        let stage_height = if scan { 306f32.min(height * 0.43) } else { 236. };
-        let card = if scan { 213f32.min(height * 0.3) } else { 156. };
-        let gap = 12.;
-        let stride = card + gap;
-        let t = self.changed.elapsed().as_secs_f32();
-        let ease = |duration: f32| if self.reduced { 0. }
-            else { 1. - style::bezier(t / duration, [0., 0., 0.58, 1.]) };
-        if !self.reduced && (!scan || t < 0.48) { w.request_animation_frame(); }
-        let mut area = div().relative().overflow_hidden().w(px(stage)).h(px(stage_height)).flex_none();
-        let start = if scan { (stage + gap - self.cards.len() as f32 * stride) * 0.5 }
-            else if self.reduced { 0. } else { 42. - 210. * (self.start.elapsed().as_secs_f32() / 5.5).fract() };
-        for (i,tile) in self.cards.iter().enumerate(){
-            let (offset,opacity)=match tile.shift{
-                _ if !scan => (0., 1.),
-                Some(slots) if slots.abs()<2.0=>(slots*stride*ease(0.48),1.),
-                _=>(96.*ease(0.32),1.-ease(0.32)),
-            };
-            let x=start+i as f32*stride+offset;
-            if x+card<=0. || x>=stage{continue;}
-            let name: SharedString = intake::filename(&tile.item.key).into();
-            let weight = if scan && cfg!(target_os = "macos") && interface::uses_bundled_face() { 600. } else { 800. };
-            let face = Lettering::workspace(11., weight, 0xffffff);
-            let label = face.truncate(&name, px(card - 20.), w);
-            let top = (stage_height - h) * 0.5;
-            let fade = (stage * if scan { 0.07 } else { 0.12 }).round();
-            let line_height = leading(face.size, 1.25);
-            let caption_height = line_height + if scan { 48. } else { 16. };
-            let shade = (caption_height * if scan { 0.7 } else { 0.35 }).round();
-            for (left, right, alpha) in rail_mask(stage, fade, x, card) {
-                let mut frame = center().absolute().left(px(x - left)).top(px(top)).w(px(card)).h(px(h))
-                    .overflow_hidden().rounded(px(8.)).border_1()
-                    .border_color(rgba(if scan { 0x7db1d257 } else { 0xffffff38 }))
-                    .shadow(shadow(if scan { 0x0000006b } else { 0x0000005c }, 18., if scan { 20. } else { 24. }));
-                if let Some(pic) = &tile.texture {
-                    frame = frame.child(img(pic.clone()).size_full().rounded(px(7.)).object_fit(ObjectFit::Cover));
-                } else if let Some(pic) = &self.placeholder {
-                    let c = self.theme;
-                    frame = frame.child(center().size_full().rounded(px(7.)).bg(linear_gradient(145.,
-                        linear_color_stop(rgb(style::mix(c.card, c.accent, 0.04)), 0.),
-                        linear_color_stop(rgb(style::mix(c.card, c.accent, 0.14)), 1.)))
-                        .child(img(pic.clone()).size(px(card - 2.)).flex_none()));
-                } else {
-                    frame = frame.bg(rgba(0x0c1012e0)).child(icon("BookOpen", 25., 0xc9e1f6));
-                }
-                let caption = div().absolute().bottom_0().left_0().w_full().h(px(caption_height))
-                    .child(div().w_full().h(px(shade)).bg(linear_gradient(180.,
-                        linear_color_stop(rgba(0), 0.), linear_color_stop(rgba(0x000000d1), 1.))))
-                    .child(div().w_full().h(px(caption_height - shade)).rounded_b(px(7.)).bg(linear_gradient(180.,
-                        linear_color_stop(rgba(0x000000d1), 0.),
-                        linear_color_stop(rgba(if scan { 0x000000f0 } else { 0x000000eb }), 1.))))
-                    .child(shaped_caption(label.clone(), line_height).absolute().left(px(9.)).bottom(px(8.)));
-                area = area.child(div().absolute().left(px(left)).top_0().w(px(right - left)).h_full()
-                    .overflow_hidden().opacity(opacity * alpha).child(frame.child(caption)));
-            }
-            let hint = div().absolute().left(px(x)).top(px(top + h - caption_height))
-                .w(px(card)).h(px(caption_height)).id(("lock-caption", i));
-            area = area.child(style::title_hint(hint, tile.item.key.to_string_lossy().into_owned(), self.theme));
-        }
-        area
+        self.slides(width, height, w)
     }
 
     fn preparing_update(&self, dialog: &releases::UpdateDialog, w: &mut Window) -> Div {
@@ -660,7 +570,7 @@ impl Render for Panel {
         let line_height = if scan { leading(face.size, 1.35) } else { (face.size * 1.44).round() };
         let lines = face.normal_lines(&self.message(), px(780f32.min(width * 0.86)), None, w);
         let mut main = col().items_center().flex_none()
-            .child(self.visual(width, height, w))
+            .child(self.visual(width, height, w, cx))
             .child(col().items_center().mt(px(12.)).children(lines.into_iter().map(|line| shaped_caption(line, line_height))));
         if let Some(details) = self.file_details(width, w) {
             main = main.child(details.mt(px(if scan { 8. } else { 12. })));
@@ -693,25 +603,6 @@ impl Render for Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[::core::prelude::v1::test]
-    fn both_rails_fade_at_the_edges_without_splitting_interior_cards() {
-        for (stage, fade, width) in [(810., 57., 213.), (720., 86., 156.)] {
-            let center = rail_mask(stage, fade, 210., width).collect::<Vec<_>>();
-            assert_eq!(center, [(fade, stage - fade, 1.)]);
-            let spans = rail_mask(stage, fade, -20., stage + 40.).collect::<Vec<_>>();
-            assert_eq!(spans.first().unwrap().0, 0.);
-            assert_eq!(spans.last().unwrap().1, stage);
-            for pair in spans.windows(2) {
-                assert_eq!(pair[0].1, pair[1].0);
-                assert_eq!(pair[0].2 < pair[1].2, pair[0].0 < fade);
-            }
-            for (a, b) in spans.iter().zip(spans.iter().rev()) {
-                assert_eq!(a.2, b.2);
-                assert!(a.2 > 0. && a.2 <= 1.);
-            }
-        }
-    }
 
     #[::core::prelude::v1::test]
     fn footer_uses_css_easing_across_batches_and_never_queues_reduced_motion() {

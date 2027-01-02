@@ -18,7 +18,7 @@ impl Desk {
             .child(label(if new { "새 표지" } else { "기존 표지" }, 13., 680., if new { c.accent } else { c.ink })).child(grow());
         let Some(file) = q.active.and_then(|i| q.files.get(i)) else { return box_panel(c).child(title); };
         let media = Media::of(&file.path);
-        let origin = t.scope.as_ref().and_then(|scope| t.origins.get(scope));
+        let origin = t.current_origin();
         if !new {
             let color = match media {
                 Media::Comic => mix(c.ink, 0x8955ed, 0.65),

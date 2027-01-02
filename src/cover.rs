@@ -2,6 +2,7 @@
 use crate::*;
 use std::{cell::Cell,rc::Rc};
 mod raster;
+mod projection;
 mod resample;
 pub(crate) use resample::Thumbnails;
 mod cache;
@@ -40,11 +41,9 @@ struct Gallery {
     image:Option<Picture>,
     owned:bool,
     halo:Option<raster::Halo>,
-    tilted:Option<(Picture, raster::Projection)>,
-    busy:bool,
+    refit: Option<(f32, Task<()>)>,
     tilt:Spring,
     zoom: Spring,
-    frame:[f32;2],
 }
 
 #[derive(Default)]
@@ -86,8 +85,13 @@ impl Preview {
         self.gallery.as_ref()?.controls.iter().position(|handle| handle.is_focused(w))
     }
 
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn ambient_height(&self) -> Option<f32> {
+        Some(self.gallery.as_ref()?.halo.as_ref()?.display_height)
+    }
+
     pub fn pending(&self)->bool {
-        self.gallery.as_ref().is_some_and(|g|g.loading || g.closing.is_some()
+        self.gallery.as_ref().is_some_and(|g|g.loading || g.refit.is_some() || g.closing.is_some()
             || g.opened.is_some_and(|start| start.elapsed() < Duration::from_millis(475)))
     }
 }
@@ -128,15 +132,41 @@ impl Gallery {
         self.at.checked_add_signed(delta).filter(|&i| i < self.count)
     }
 
+    // CSS blurs by 74 logical pixels, independent of the window size. Keep
+    // drawing the previous light while resizing and only filter the last size.
+    fn fit_ambient(&mut self, height: f32, w: &mut Window, cx: &mut Context<Desk>) {
+        let (Some(glow), Some(image)) = (&self.halo, &self.image) else { return; };
+        if self.closing.is_some() || (glow.display_height - height).abs() < 0.5 {
+            self.refit = None;
+            return;
+        }
+        if self.refit.as_ref().is_some_and(|(target, _)| *target == height) { return; }
+        let image = image.clone();
+        let source = image.id;
+        let task = cx.spawn_in(w, async move |desk, cx| {
+            cx.background_executor().timer(Duration::from_millis(80)).await;
+            let next = cx.background_spawn(async move { raster::ambient(&image, height) }).await;
+            let _ = desk.update_in(cx, |desk, w, cx| {
+                let Some(g) = &mut desk.preview.gallery else { return; };
+                if g.image.as_ref().map(|im| im.id) != Some(source)
+                    || g.refit.as_ref().map(|r| r.0) != Some(height) { return; }
+                g.refit = None;
+                if let Some(next) = next {
+                    if let Some(old) = g.halo.replace(next) { cx.drop_image(old.image, Some(w)); }
+                    cx.notify();
+                }
+            });
+        });
+        self.refit = Some((height, task));
+    }
+
     fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
+        self.refit = None;
         if let Some(im)=self.image.take() && self.owned {cx.drop_image(im,Some(w));}
         if let Some(glow)=self.halo.take() {cx.drop_image(glow.image,Some(w));}
-        if let Some((im, _))=self.tilted.take() {cx.drop_image(im,Some(w));}
         self.tilt=Spring::default();
         self.zoom=Spring::default();
         self.owned=false;
-        self.busy=false;
-        self.frame=[0.,0.];
     }
 
     fn amount(&self,reduced:bool)->f32 {
@@ -159,37 +189,13 @@ impl Gallery {
         incoming * (1. - outgoing)
     }
 
-    fn pointer(&mut self,point:[f32;2],over:bool,height:f32,version:u64,w:&mut Window,cx:&mut Context<Desk>) {
+    fn pointer(&mut self, point: [f32; 2], over: bool, w: &mut Window) {
         let now=Instant::now();
         let elapsed = (now - self.last).as_secs_f32();
         let animate = self.tilt.step(point, elapsed);
         let scaling = self.zoom.step(if over { [1., 0.] } else { [0., 0.] }, elapsed);
         self.last=now;
         if animate || scaling {w.request_animation_frame();}
-        let current=self.tilt.position;
-        if self.busy || current==self.frame {return;}
-        if current==[0.,0.] {
-            if let Some((image, _))=self.tilted.take() {cx.drop_image(image,Some(w));}
-            self.frame=current;
-            return;
-        }
-        if animate && (0..2).all(|i|(self.frame[i]-current[i]).abs()<0.007) {return;}
-        let Some(image)=self.image.clone() else {return};
-        self.busy=true;
-        self.frame=current;
-        let work=cx.background_spawn(async move {raster::tilt(image,(current[0],current[1]),height)});
-        cx.spawn_in(w,async move |desk,cx|{
-            let frame=work.await;
-            let _=desk.update_in(cx,|s,w,cx|{
-                if s.preview.version!=version {return;}
-                if let Some(g)=&mut s.preview.gallery {
-                    g.busy=false;
-                    if let Some((old, _))=g.tilted.take() {cx.drop_image(old,Some(w));}
-                    if g.closing.is_none() {g.tilted=frame;}
-                    cx.notify();
-                }
-            });
-        }).detach();
     }
 }
 
@@ -227,7 +233,7 @@ impl Desk {
         self.preview.gallery=Some(Gallery {
             source:Origin::Library(source), item:Some(item), picture:Some(id), at, count, dialog: cx.focus_handle(), controls:Gallery::controls(w, cx),
             opened:Some(now),closing:None,last:now,loading:true,owned:false,
-            image:None,halo:None,tilted:None,busy:false,tilt:Spring::default(),zoom:Spring::default(),frame:[0.,0.],
+            image:None,halo:None,refit:None,tilt:Spring::default(),zoom:Spring::default(),
         });
         self.menu=Menu::Cover;
         self.load_poster(w,cx);
@@ -247,8 +253,8 @@ impl Desk {
         self.preview.gallery = Some(Gallery {
             source: Origin::Metadata { title, author },
             item: None, picture: None, dialog: cx.focus_handle(), controls: Gallery::controls(w, cx), count: 1, at: 0, opened: Some(now), closing: None, last: now, loading: true,
-            image: Some(image.clone()), owned: false, halo: None, tilted: None, busy: false,
-            tilt: Spring::default(), zoom: Spring::default(), frame: [0.,0.],
+            image: Some(image.clone()), owned: false, halo: None, refit: None,
+            tilt: Spring::default(), zoom: Spring::default(),
         });
         self.menu = menu;
         let (a,b) = raster::dimensions(&image);

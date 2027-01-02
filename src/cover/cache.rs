@@ -4,7 +4,9 @@ use crate::import::{Identity,identity};
 use std::path::Path;
 use crate::publication::info::ShelfCaption;
 
-const CAPACITY:usize=160;
+pub(super) const CAPACITY: usize = 160;
+// Keep the previous decoded cache budget even with taller, sharper artwork.
+const PIXEL_BUDGET: usize = 128 * 1024 * 1024 / 4;
 // A visible folder can skip several unreadable files before finding its
 // covers. Their stamps must not evict the bitmaps or each other every frame.
 const MISS_CAPACITY: usize = CAPACITY * crate::library::COVER_CANDIDATES;
@@ -48,6 +50,20 @@ impl Cache {
             }
         }
         *self=next;
+    }
+
+    fn trim(&mut self, pixels: impl Fn(usize) -> usize) -> Vec<usize> {
+        let mut total: usize = self.order.iter().map(|&id| pixels(id)).sum();
+        let mut stale = Vec::new();
+        if total <= PIXEL_BUDGET { return stale; }
+        self.order.retain(|&id| {
+            if total <= PIXEL_BUDGET || self.requested.contains(&id) { return true; }
+            total = total.saturating_sub(pixels(id));
+            self.stamps.remove(&id);
+            stale.push(id);
+            false
+        });
+        stale
     }
 
     fn keep(&mut self, id: usize, stamp: Stamp, has_picture: bool) -> Option<usize> {
@@ -252,6 +268,16 @@ impl Desk {
                     s.pictures.insert(id,image);
                     if let Some(old)=s.cover_cache.keep(id,stamp,has_picture)
                         && let Some(Some(image))=s.pictures.remove(&old) {cx.drop_image(image,Some(w));}
+                    if has_picture {
+                        let stale = s.cover_cache.trim(|id| s.pictures.get(&id).and_then(Option::as_ref)
+                            .map_or(0, |im| {
+                                let (w, h) = raster::dimensions(im);
+                                (w * h) as usize
+                            }));
+                        for id in stale {
+                            if let Some(Some(image)) = s.pictures.remove(&id) { cx.drop_image(image, Some(w)); }
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -316,7 +342,20 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cache,Stamp,Source,CAPACITY,MISS_CAPACITY};
+    use super::{Cache,Stamp,Source,CAPACITY,MISS_CAPACITY,PIXEL_BUDGET};
+
+    #[test]
+    fn large_covers_evict_only_offscreen_pixels_in_oldest_first_order() {
+        let mut cache = Cache::default();
+        for id in 0..6 { cache.keep(id, Stamp::default(), true); }
+        cache.requested.extend([0, 2]);
+        let removed = cache.trim(|_| PIXEL_BUDGET / 4);
+        assert_eq!(removed, [1, 3]);
+        assert!(cache.order.iter().copied().eq([0, 2, 4, 5]));
+        assert_eq!(cache.stamps.len(), 4);
+        cache.requested.extend([4, 5]);
+        assert!(cache.trim(|_| PIXEL_BUDGET / 2).is_empty());
+    }
     use std::fs;
 
     #[test]

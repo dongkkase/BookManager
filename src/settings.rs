@@ -282,7 +282,16 @@ impl Workspace {
         Ok(next)
     }
 
+    pub(crate) fn temporary(&self) -> bool { self.target.is_none() && self.previous.is_none() }
+
     pub fn apply_preferences(&mut self,values:&preferences::Values)->Result<()> {
+        // A failed background save can disable writes to this workspace.
+        // Its last on-disk settings still own their media until a real save.
+        if self.target.is_none() && !self.temporary() {
+            let old = self.native_preferences.as_ref().cloned().unwrap_or_default();
+            ensure!(values.loading_images == old.loading_images && values.completion_sounds == old.completion_sounds,
+                "파일을 등록하지 못했습니다. 파일과 데이터 폴더 권한을 확인하세요.");
+        }
         let old=self.native_preferences.replace(values.clone());
         let motion=std::mem::replace(&mut self.motion,values.local_motion);
         self.changed=true;
@@ -508,6 +517,23 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::{Library, Location, PAGES, Route, Workspace, fs};
+
+    #[test]
+    fn a_disabled_workspace_cannot_acknowledge_removal_of_a_saved_chime() {
+        use crate::custom_media::Item;
+        let temp = tempfile::tempdir().unwrap();
+        assert!(Workspace::default().temporary());
+        let profile = temp.path().join("profile");
+        let mut workspace = Workspace::open(&profile).unwrap();
+        let mut values = crate::preferences::Values::default();
+        values.completion_sounds.push(Item { id: format!("{:032x}.wav", 1), name: "test.wav".to_owned() });
+        workspace.apply_preferences(&values).unwrap();
+        workspace.target = None;
+        assert!(!workspace.temporary());
+        assert!(workspace.apply_preferences(&Default::default()).is_err());
+        assert_eq!(workspace.native_preferences, Some(values.clone()));
+        assert_eq!(Workspace::open(&profile).unwrap().native_preferences, Some(values));
+    }
 
     #[test]
     fn a_folder_favorite_reopens_without_registering_the_directory_as_a_library() {

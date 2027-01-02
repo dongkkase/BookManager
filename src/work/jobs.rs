@@ -106,13 +106,16 @@ impl Progress {
         let feed=self.feed.as_ref()?;
         let (phase,cards)=feed.lock().ok()?.visible(self.elapsed());
         assert_eq!(phase,rail::Mode::Metadata);
-        cards.into_iter().find_map(|item|item.image)
+        cards.into_iter().find_map(|item| match item.image {
+            Some(rail::Thumbnail::Encoded(bytes)) => Some(bytes),
+            _ => None,
+        })
     }
 
-    // A cover save can finish the current file even after the user stops
-    // the batch. Only its preview belongs to the parent progress feed.
+    // Finishing one cover must not finish the batch or turn an ordinary
+    // file operation into a library slide show.
     pub(in crate::work) fn file_progress(&self)->Self{
-        Self{feed:self.feed.clone(),start:self.start,restored:self.restored.clone(),..Default::default()}
+        Self{restored:self.restored.clone(),..Default::default()}
     }
 
     pub(crate) fn restored_archive(&self, path: &Path, before: &Identity, after: Identity) {
@@ -132,7 +135,10 @@ impl Progress {
     fn snapshot(&self)->Notice{self.notice.lock().unwrap_or_else(|e|e.into_inner()).clone()}
 
     pub(crate) fn library_stage(&self,metadata:bool){
-        let mode = if metadata { rail::Mode::Metadata } else { rail::Mode::Index };
+        self.slide_stage(if metadata { rail::Mode::Metadata } else { rail::Mode::Index });
+    }
+
+    fn slide_stage(&self, mode: rail::Mode) {
         if let Some(feed) = &self.feed {
             feed.lock().unwrap_or_else(|e| e.into_inner()).begin(mode);
         } else {
@@ -145,9 +151,21 @@ impl Progress {
             && feed.lock().unwrap_or_else(|e| e.into_inner()).needs_sample())
     }
 
-    pub(crate) fn preview(&self,path:&Path,thumb:Option<Vec<u8>>){
-        if let Some(feed)=&self.feed && !self.stopped(){
-            feed.lock().unwrap_or_else(|e|e.into_inner()).push(path,thumb,self.elapsed());
+    pub(crate) fn previews_enabled(&self) -> bool {
+        !self.stopped() && self.feed.as_ref().is_some_and(|feed|
+            feed.lock().unwrap_or_else(|e| e.into_inner()).enabled())
+    }
+
+    pub(crate) fn preview(&self, path: &Path, thumb: Option<Vec<u8>>) {
+        if let Some(feed) = &self.feed && self.previews_enabled() {
+            // A large PNG or WebP thumbnail need not become a blank card. Do
+            // the conversion on the producer, never while holding the rail lock.
+            let thumb = thumb.and_then(|bytes| {
+                if bytes.len() <= rail::BYTE_LIMIT { return Some(bytes); }
+                if bytes.len() > 8 << 20 { return None; }
+                art::thumbnail_jpeg(&art::decode_cover(bytes, false)?, 72)
+            });
+            feed.lock().unwrap_or_else(|e| e.into_inner()).push(path, thumb, self.elapsed());
         }
     }
 
@@ -169,18 +187,26 @@ impl Progress {
     }
 
     pub(crate) fn library_move(&self, name: String, count: usize) {
+        self.slide_stage(rail::Mode::Move);
         let mut state = self.notice.lock().unwrap_or_else(|e| e.into_inner());
         state.movement = Some(LibraryMove { name: name.into(), count, copied: 0 });
     }
 
+    pub(crate) fn move_preview(&self, book: &Path, image: Option<art::Picture>) {
+        if let Some(feed) = &self.feed && !self.stopped() {
+            let image = image.and_then(art::slide_picture);
+            feed.lock().unwrap_or_else(|e| e.into_inner()).moving(book, image, self.elapsed());
+        }
+    }
+
     pub(crate) fn cached_preview(&self, book: &Path, cached: Option<&Path>) {
-        if self.feed.is_none() || self.stopped() { return; }
+        if !self.needs_library_sample() { return; }
         let image = cached.and_then(|path| {
             use std::io::Read;
             let meta = path.symlink_metadata().ok()?;
-            if !meta.is_file() || meta.len() > rail::BYTE_LIMIT as u64 { return None; }
+            if !meta.is_file() || meta.len() > 8 << 20 { return None; }
             let mut bytes = Vec::with_capacity(meta.len() as usize);
-            std::fs::File::open(path).ok()?.take(rail::BYTE_LIMIT as u64 + 1).read_to_end(&mut bytes).ok()?;
+            std::fs::File::open(path).ok()?.take(meta.len() + 1).read_to_end(&mut bytes).ok()?;
             Some(bytes)
         });
         self.preview(book, image);
@@ -484,6 +510,51 @@ mod tests {
             let mut rail = signal.feed.as_ref().unwrap().lock().unwrap();
             assert!(rail.visible(std::time::Duration::from_secs(5)).1.is_empty());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn moving_uses_shelf_pixels_without_reencoding_and_filters_other_jobs() {
+        use super::rail::{Mode, Thumbnail};
+        use std::{path::Path, sync::Arc, time::Duration};
+        let file = Path::new("한 권.cbz");
+        let picture = crate::art::texture(image::RgbaImage::from_pixel(500, 751, image::Rgba([1, 2, 3, 255])));
+        let progress = Progress::for_window(false);
+        progress.move_preview(file, Some(picture.clone()));
+        progress.preview(file, Some(vec![1]));
+        let feed = progress.feed.as_ref().unwrap();
+        assert!(feed.lock().unwrap().visible(Duration::ZERO).1.is_empty());
+        progress.library_move("서재".into(), 1);
+        progress.move_preview(file, Some(picture.clone()));
+        let (mode, cards) = feed.lock().unwrap().visible(Duration::ZERO);
+        assert_eq!(mode, Mode::Move);
+        let Some(Thumbnail::Ready(moved)) = &cards[0].image else { panic!("missing move preview"); };
+        assert!(Arc::ptr_eq(moved, &picture));
+        let tall = crate::art::texture(image::RgbaImage::new(500, 1800));
+        let bounded = crate::art::slide_picture(tall).unwrap();
+        assert_eq!((bounded.size(0).width.0, bounded.size(0).height.0), (200, 720));
+        assert!(!progress.file_progress().previews_enabled());
+
+        let reduced = Progress::for_window(true);
+        reduced.library_move("서재".into(), 1);
+        assert!(!reduced.previews_enabled());
+        progress.cancel();
+        assert!(!progress.previews_enabled());
+    }
+
+    #[test]
+    fn large_preview_is_downsized_outside_the_queue() -> anyhow::Result<()> {
+        use super::rail;
+        let file = std::path::Path::new("커버.cbz");
+        let progress = Progress::for_window(false);
+        progress.library_stage(true);
+        let raw = std::fs::read("assets/books.png")?;
+        assert!(raw.len() > rail::BYTE_LIMIT);
+        progress.preview(file, Some(raw));
+        let encoded = progress.first_cover().expect("large cover");
+        assert!(encoded.len() <= rail::BYTE_LIMIT);
+        let image = image::load_from_memory(&encoded)?;
+        assert!(image.width() <= 360 && image.height() <= 540);
         Ok(())
     }
 

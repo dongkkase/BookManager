@@ -1509,6 +1509,7 @@ struct InstanceBindings {
 }
 
 fn write_instances(scene: &Scene, writer: &mut InstanceBufferWriter) -> Result<InstanceBindings> {
+    let cards = crate::card::Instances::new(scene);
     let mut path_paints = Vec::with_capacity(scene.paths.len());
     let mut path_curves = Vec::new();
     let mut path_tiles = Vec::new();
@@ -1516,14 +1517,14 @@ fn write_instances(scene: &Scene, writer: &mut InstanceBufferWriter) -> Result<I
         path.append_to(&mut path_paints, &mut path_curves, &mut path_tiles);
     }
     Ok(InstanceBindings {
-        quads: writer.write(&scene.quads)?,
+        quads: writer.write(&cards.quads)?,
         path_tiles: writer.write(&path_tiles)?,
         path_curves: writer.write(&path_curves)?,
         path_paints: writer.write(&path_paints)?,
-        shadows: writer.write(&scene.shadows)?,
+        shadows: writer.write(&cards.shadows)?,
         underlines: writer.write(&scene.underlines)?,
-        monochrome_sprites: writer.write(&scene.monochrome_sprites)?,
-        polychrome_sprites: writer.write(&scene.polychrome_sprites)?,
+        monochrome_sprites: writer.write(&cards.monochrome_sprites)?,
+        polychrome_sprites: writer.write(&cards.polychrome_sprites)?,
         surfaces: writer.write_iter(scene.surfaces.iter().map(|surface| SurfaceBounds {
             bounds: surface.bounds,
             content_mask: surface.content_mask,

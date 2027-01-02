@@ -2,17 +2,10 @@
 //! the write transaction short by preparing the rows in a temporary table.
 use super::*;
 use crate::{art,publication::{extension,info::{self,Fields}}};
-use image::codecs::jpeg::JpegEncoder;
 use rayon::prelude::*;
 
 fn cover(path:&Path)->Option<Vec<u8>> {
-    let image=art::local_cover(path)?;
-    let size=image.size(0);
-    let mut rgb=Vec::new();
-    for px in image.as_bytes(0)?.as_chunks::<4>().0 {rgb.extend([px[2],px[1],px[0]]);}
-    let mut data=Vec::new();
-    JpegEncoder::new_with_quality(&mut data,88).encode(&rgb,size.width.0 as u32,size.height.0 as u32,image::ExtendedColorType::Rgb8).ok()?;
-    Some(data)
+    art::thumbnail_jpeg(&art::local_cover(path)?, 88)
 }
 
 #[derive(Default)]

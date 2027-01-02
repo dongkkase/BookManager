@@ -146,6 +146,15 @@ impl Visibility {
         value
     }
 
+    // For a reversible CSS transition between 0 and 1 the shortening
+    // factor is the distance from the last reversal to the current target.
+    pub(crate) fn reversible(&mut self, open: bool, ms: f32, reduced: bool, now: Instant) -> f32 {
+        let distance = (u8::from(self.open) as f32 - self.from).abs();
+        let value = self.at(open, (ms * distance).max(f32::EPSILON), reduced, now);
+        if value == u8::from(open) as f32 { self.start = None; }
+        value
+    }
+
     fn at(&mut self, open: bool, ms: f32, reduced: bool, now: Instant) -> f32 {
         self.interpolate(open, ms, reduced, now, ease)
     }

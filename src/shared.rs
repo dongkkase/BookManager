@@ -174,6 +174,8 @@ impl Shared {
         hash.finalize().into()
     }
 
+    pub(crate) fn data_folder(&self) -> &Path { &self.0.source }
+
     pub(crate) fn content_path(&self) -> Result<PathBuf> {
         self.verify_paths()?;
         Ok(self.0.source.join("content_index/content.db"))

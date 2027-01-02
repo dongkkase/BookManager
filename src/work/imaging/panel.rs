@@ -1,5 +1,6 @@
 use super::*;
 use options::Pane;
+use pointer::Target;
 
 fn ellipse(color: u32, offset: f32) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds, _, window, _| {
@@ -17,6 +18,16 @@ fn ellipse(color: u32, offset: f32) -> impl IntoElement {
 }
 
 impl Pane<'_, '_> {
+    fn crop_handle(&self, hit: Div, target: Target, cursor: CursorStyle, width: f32, height: f32) -> Div {
+        // The handle extends into the padding when the initial crop is full.
+        // Listen on its whole hit area, including the half outside the image.
+        let anchor = self.editor.stage.clone();
+        hit.cursor(cursor).on_mouse_down(MouseButton::Left, self.cx.listener(move |s, e: &MouseDownEvent, w, cx| {
+            s.image_press(&anchor, e.position, target, w, cx);
+        })).child(div().w(px(width)).h(px(height)).rounded_full()
+            .bg(rgb(0xffffff)).border_1().border_color(rgb(0x202628)))
+    }
+
     fn selection(&self, area: Area, (width, height): (f32, f32), mask: Option<usize>) -> Div {
         let v = self.editor;
         let active = mask.is_none() || mask == v.selected;
@@ -39,12 +50,35 @@ impl Pane<'_, '_> {
                     .child(div().absolute().top(relative(value)).left_0().h(px(1.)).w_full().bg(rgba(0xffffff70)));
             }
         }
+        // Leave a separate hit area between corners even for a thin crop
+        // or a very narrow image shown at fit-to-window scale.
+        let (rx, ry) = ((w * 0.28).min(9.), (h * 0.28).min(9.));
+        if mask.is_none() {
+            for right in [false, true] {
+                let hit = center().absolute().left(px(if right { w } else { 0. } - rx)).top(px(ry))
+                    .w(px(2. * rx)).h(px(h - 2. * ry));
+                rect = rect.child(self.crop_handle(hit, Target::Width { right }, CursorStyle::ResizeLeftRight,
+                    7f32.min(2. * rx), (h - 2. * ry - 2.).clamp(1., 20.)));
+            }
+            for bottom in [false, true] {
+                let hit = center().absolute().top(px(if bottom { h } else { 0. } - ry)).left(px(rx))
+                    .h(px(2. * ry)).w(px(w - 2. * rx));
+                rect = rect.child(self.crop_handle(hit, Target::Height { bottom }, CursorStyle::ResizeUpDown,
+                    (w - 2. * rx - 2.).clamp(1., 20.), 7f32.min(2. * ry)));
+            }
+        }
         if active {
             for (right, bottom) in [(false, false), (true, false), (false, true), (true, true)] {
                 let cursor = if right == bottom { CursorStyle::ResizeUpLeftDownRight } else { CursorStyle::ResizeUpRightDownLeft };
-                rect = rect.child(div().absolute().left(px(if right { w } else { 0. } - 5.))
-                    .top(px(if bottom { h } else { 0. } - 5.)).size(px(10.)).rounded_full().cursor(cursor)
-                    .bg(rgb(0xffffff)).border_1().border_color(rgb(0x202628)));
+                let (x, y) = (if right { w } else { 0. }, if bottom { h } else { 0. });
+                if mask.is_none() {
+                    let hit = center().absolute().left(px(x - rx)).top(px(y - ry)).w(px(2. * rx)).h(px(2. * ry));
+                    let diameter = 10f32.min(2. * rx).min(2. * ry);
+                    rect = rect.child(self.crop_handle(hit, Target::Corner { right, bottom }, cursor, diameter, diameter));
+                } else {
+                    rect = rect.child(div().absolute().left(px(x - 5.)).top(px(y - 5.)).size(px(10.))
+                        .rounded_full().cursor(cursor).bg(rgb(0xffffff)).border_1().border_color(rgb(0x202628)));
+                }
             }
         }
         if let Some(i) = mask {
@@ -71,7 +105,7 @@ impl Pane<'_, '_> {
             let anchor = v.stage.clone();
             picture = picture
                 .cursor_crosshair().on_mouse_down(MouseButton::Left, self.cx.listener(move |s, e: &MouseDownEvent, w, cx| {
-                    s.image_press(&anchor, e.position, None, w, cx);
+                    s.image_press(&anchor, e.position, Target::Canvas, w, cx);
                 }));
             let r = v.recipe.crop;
             if v.page == Page::Crop {

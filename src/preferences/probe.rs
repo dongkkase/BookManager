@@ -26,12 +26,31 @@ impl Desk {
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()});
+        if p.page == 0 && p.opened && p.ready {
+            let list = |kind: List| {
+                let titles = p.titles(kind);
+                let i = p.index(kind);
+                json!({"index": i, "count": titles.len(), "name": kind.display(i, titles[i])})
+            };
+            result["audition"] = json!(p.media.audition.as_ref().map(|a| a.index));
+            result["media"] = json!({
+                "loading": list(List::Loading), "chime": list(List::Sound),
+                "random": [p.draft.loading_images.random, p.draft.completion_sounds.random],
+                "invalid": p.media.message.is_some(), "actions": p.actions().len(),
+            });
+        }
         result["resetNotice"] = json!(self.status.as_deref() == Some("설정 변경으로 작업 목록을 초기화했습니다."));
         if p.page == 1 {
             result["tracks"] = json!(p.form.tracks.each_ref().map(|mark| mark.get().map(|r|
                 [f32::from(r.left()), f32::from(r.center().y - self.titlebar), f32::from(r.size.width)])));
         }
         result["edits"]=json!(p.secrets.editing());
+        result["savedInputs"] = json!(p.secrets.saved_inputs(cx));
+        if let Some(slot) = p.focused_credential(w, cx) {
+            let field = p.secrets.test_input(slot).read(cx);
+            let [a, b] = field.selection_offsets();
+            result["partialSelection"] = json!(a != b && !field.selected_all());
+        }
         result["credentialFocused"]=json!(p.focused_credential(w,cx).is_some());
         result["expanded"]=json!(p.expanded.last());
         result["notices"]=json!(p.expanded);
@@ -286,7 +305,7 @@ impl Desk {
             "open"=>self.pop(Menu::Preferences,w,cx),
             op if op.starts_with("press-")=>{
                 let name=["tab","shift-tab","home","end","up","down","left","right","enter","space","pageup","pagedown","escape",
-                    "f4","alt-up","alt-down","e","n","k","a","b","s","1","5"]
+                    "f4","alt-up","alt-down","shift-space","e","n","k","a","b","s","1","5","delete","backspace"]
                     .into_iter().find(|name|*name==&op[6..]).expect("preference key");
                 let stroke=Keystroke::parse(name).unwrap();
                 w.on_next_frame(move|w,cx|{w.dispatch_keystroke(stroke,cx);});
@@ -340,6 +359,66 @@ impl Desk {
                 self.open_file(file,Vec::new(),w,cx);
             }
             _ if op.starts_with("tts-")=>self.exercise_speech(&op[4..],w,cx),
+            "loading-images" => self.preference_action(PrefAction::Show(List::Loading), 1, w, cx),
+            "shuffle-sounds" => self.preference_action(PrefAction::Random(Kind::Sound), 1, w, cx),
+            "shuffle-images" => self.preference_action(PrefAction::Random(Kind::Image), 1, w, cx),
+            "upload-image" | "upload-sound" | "upload-invalid" => {
+                let (kind, name) = match op {
+                    "upload-image" => (Kind::Image, "자유 그림.gif"),
+                    "upload-sound" => (Kind::Sound, "알림.wav"),
+                    _ => (Kind::Image, "broken.gif"),
+                };
+                let path = profile::root().parent().unwrap().join(name);
+                self.add_media(kind, vec![path], cx);
+            }
+            "drop-images" | "drop-sounds" => {
+                let (kind, files) = if op == "drop-images" {
+                    (Kind::Image, ["자유 그림.gif", "표지.png"])
+                } else { (Kind::Sound, ["알림.wav", "Default.wav"]) };
+                let field = self.prefs.form.slot(PrefAction::Upload(kind)).unwrap();
+                let position = self.prefs.form.bounds(field).unwrap().center();
+                assert!(self.prefs.scroll.bounds().contains(&position));
+                let paths = ExternalPaths(files.into_iter().map(|name| profile::root().parent().unwrap().join(name)).collect());
+                w.on_next_frame(move |w, cx| {
+                    for event in [
+                        FileDropEvent::Entered { position, paths }, FileDropEvent::Pending { position },
+                        FileDropEvent::Submit { position }, FileDropEvent::Ended,
+                    ] { w.dispatch_event(PlatformInput::FileDrop(event), cx); }
+                });
+                cx.notify();
+            }
+            "click-shuffle" => {
+                let p = &self.prefs;
+                let Focus::Body(i) = p.focus else { panic!("no focused control") };
+                assert!(matches!(p.form.at(i), Some(PrefAction::Random(_))));
+                let position = p.form.bounds(i).unwrap().center();
+                assert!(p.scroll.bounds().contains(&position));
+                self.preference_pointer(position, "click", w, cx);
+            }
+            "preview-previous" | "preview-first" => {
+                let p = &self.prefs;
+                let (List::Sound, index) = p.selected.unwrap() else { panic!("expected sound choices") };
+                let bounds = p.choices.bounds();
+                let gutter = if p.choices.max_offset().y > px(0.) { 10. } else { 0. };
+                let h = List::Sound.row_height();
+                let y = if op == "preview-first" {
+                    assert_eq!(index, 0);
+                    bounds.top() + px(h * 0.5 + 5.)
+                } else {
+                    assert_eq!(index + 1, p.titles(List::Sound).len());
+                    bounds.bottom() - px(h * 1.5 + 5.)
+                };
+                self.preference_pointer(point(bounds.right() - px(59. + gutter), y), "click", w, cx);
+            }
+            "remove-last" => {
+                let p = &self.prefs;
+                let (list, index) = p.selected.unwrap();
+                assert!(list.uploads().is_some_and(|(_, i)| index >= i) && index + 1 == p.titles(list).len());
+                let bounds = p.choices.bounds();
+                let gutter = if p.choices.max_offset().y > px(0.) { 10. } else { 0. };
+                self.preference_pointer(point(bounds.right() - px(23. + gutter),
+                    bounds.bottom() - px(list.row_height() / 2. + 6.)), "click", w, cx);
+            }
             "sound"=>self.preference_action(PrefAction::Play,1,w,cx),
             "sounds"=>self.preference_action(PrefAction::Show(List::Sound),1,w,cx),
             "usage"=>self.preference_action(PrefAction::Usage,1,w,cx),

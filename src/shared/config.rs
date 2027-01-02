@@ -56,6 +56,7 @@ pub(crate) struct Preferences {
     pub general:crate::preferences::Values,
     pub search:crate::providers::Policy,
     pub voice:voice::Credentials,
+    pub credentials: crate::preferences::StoredCredentials,
 }
 
 pub(crate) struct Services {
@@ -87,6 +88,7 @@ impl Shared {
             general:crate::preferences::Values::read(&raw),
             search:crate::providers::Policy::read(&raw),
             voice:voice::Credentials::from(&raw),
+            credentials: crate::preferences::StoredCredentials::read(&raw),
         };
         Ok((values,self.0.source.clone(),folders))
     }
@@ -108,7 +110,8 @@ impl Shared {
                     (crate::providers::Policy::read(raw),voice)
                 } else {(search,voice::Credentials::from(raw))}
             } else {(crate::providers::Policy::read(raw),voice::Credentials::from(raw))};
-            Ok(Preferences{general,search,voice})
+            let credentials = crate::preferences::StoredCredentials::read(raw);
+            Ok(Preferences { general, search, voice, credentials })
         };
         if let Some((before,after))=folders {
             return self.register_with(before,after,apply);

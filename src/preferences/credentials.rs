@@ -1,5 +1,5 @@
-//! Original credentials stay in the settings store. Editors only hold values
-//! typed or pasted in this session, and never record undo history.
+//! Only protected editors hold saved credentials while the dialog is open.
+//! The service drafts track replacements separately and never record undo history.
 use super::*;
 use crate::providers::API_FIELDS;
 
@@ -46,9 +46,31 @@ impl Secret {
     }
 }
 
+// Deliberately neither serializable nor printable. This is consumed by the
+// dialog and never becomes part of the workspace or provider policy.
+pub(crate) struct StoredCredentials {
+    search: [String; API_FIELDS.len()],
+    voice: [String; 2],
+}
+
+impl StoredCredentials {
+    pub(crate) fn read(raw: &serde_json::Value) -> Self {
+        Self {
+            search: crate::providers::Policy::editor_keys(raw),
+            voice: crate::shared::voice::Credentials::editor_keys(raw),
+        }
+    }
+
+    fn fields(self) -> impl Iterator<Item = (Secret, SharedString)> {
+        self.search.into_iter().enumerate().map(|(i, v)| (Secret::Search(i), SharedString::from(v)))
+            .chain(self.voice.into_iter().enumerate().map(|(i, v)| (Secret::Voice(i), SharedString::from(v))))
+    }
+}
+
 struct Editor {
     input:Entity<TextInput>,
     slot:Secret,
+    saved: SharedString,
     last:SharedString,
     visible:bool,
     invalid:bool,
@@ -62,11 +84,14 @@ impl Editor {
         }
     }
 
-    fn clear(&mut self,w:&Window,cx:&mut Context<Desk>) {
-        self.last=SharedString::default();
-        self.invalid=false;
+    fn restore(&mut self, deleting: bool, w: &Window, cx: &mut Context<Desk>) {
         self.hide(cx);
-        self.input.update(cx,|input,cx|input.reset(w,cx));
+        self.invalid = false;
+        self.last = if deleting { SharedString::default() } else { self.saved.clone() };
+        self.input.update(cx, |input, cx| {
+            input.reset(w, cx);
+            input.content = self.last.clone();
+        });
     }
 }
 
@@ -74,12 +99,13 @@ impl Editor {
 pub(super) struct Fields(Vec<Editor>);
 
 impl Fields {
-    pub(super) fn new(cx:&mut Context<Desk>)->Self {
+    pub(super) fn new(stored: StoredCredentials, cx: &mut Context<Desk>) -> Self {
         let mut fields=vec![];
-        for slot in (0..API_FIELDS.len()).map(Secret::Search).chain((0..2).map(Secret::Voice)) {
+        for (slot, saved) in stored.fields() {
             let input=cx.new(|cx|{
                 let mut input=TextInput::single_line(slot.hint(),cx);
                 input.mask(true,cx);
+                input.content = saved.clone();
                 input
             });
             cx.observe(&input,move|desk,field,cx|{
@@ -87,7 +113,7 @@ impl Fields {
                     desk.prefs.edit_credential(slot,cx);
                 }
             }).detach();
-            fields.push(Editor{input,slot,last:SharedString::default(),visible:false,invalid:false});
+            fields.push(Editor { input, slot, last: saved.clone(), saved, visible: false, invalid: false });
         }
         Self(fields)
     }
@@ -98,9 +124,22 @@ impl Fields {
 
     pub(super) fn valid(&self)->bool {self.0.iter().all(|e|!e.invalid)}
 
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn saved_inputs(&self, cx: &App) -> Vec<bool> {
+        self.0.iter().map(|e| {
+            let input = e.input.read(cx);
+            input.content == e.saved && input.credential_display_matches(e.visible)
+        }).collect()
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(super) fn test_input(&self, slot: Secret) -> &Entity<TextInput> {
+        &self.0[slot.index()].input
+    }
+
     #[cfg(feature="visual-checks")]
     pub(super) fn editing(&self)->(usize,usize) {
-        (self.0.iter().filter(|e|!e.last.is_empty()).count(),self.0.iter().filter(|e|e.visible).count())
+        (self.0.iter().filter(|e| !e.last.is_empty() && e.last != e.saved).count(),self.0.iter().filter(|e|e.visible).count())
     }
 }
 
@@ -111,11 +150,12 @@ impl Panel {
         if input.marked_range.is_some() || input.content==editor.last {return;}
         editor.last=input.content.clone();
         let value=editor.last.as_ref();
+        let revert = value.is_empty() || value == editor.saved.as_ref();
         editor.invalid=match slot {
             Secret::Search(i)=>{
                 let Some(state)=&mut self.search else {return;};
                 let key=API_FIELDS[i].0;
-                if value.is_empty() {
+                if revert {
                     state.draft.revert(key);
                     false
                 }else{
@@ -124,7 +164,7 @@ impl Panel {
             }
             Secret::Voice(i)=>{
                 let Some(draft)=&mut self.speech.editor else {return;};
-                if value.is_empty() {
+                if revert {
                     if draft.staged(i).is_some() {draft.toggle_delete(i);}
                     false
                 }else{draft.stage(i,value).is_err()}
@@ -134,7 +174,7 @@ impl Panel {
         cx.notify();
     }
 
-    pub(super) fn prepare_credentials(&mut self,cx:&mut Context<Desk>) {
+    pub(super) fn prepare_credentials(&mut self, w: &Window, cx: &mut Context<Desk>) {
         if self.secrets.0.is_empty() {return;}
         let actions=if matches!(self.page,4|5) {self.actions()}else{Vec::new()};
         for index in 0..self.secrets.0.len() {
@@ -144,18 +184,26 @@ impl Panel {
             if field.visible && (!actions.contains(&PrefAction::Credential(slot)) || self.saving) {
                 field.hide(cx);
             }
-            let placeholder=if staged==Some(false) {"적용 시 삭제"}else if present || staged==Some(true) {"••••••••"}else{slot.hint()};
+            // Clearing a replacement cancels it. Only the delete button
+            // stages deletion of an existing credential.
+            if present && staged.is_none() && field.last.is_empty() && !field.saved.is_empty()
+                && !field.input.focus_handle(cx).is_focused(w) {
+                field.restore(false, w, cx);
+            }
+            let placeholder = if staged == Some(false) { "적용 시 삭제" } else { slot.hint() };
             if field.input.read(cx).placeholder.as_ref()!=placeholder {
                 field.input.update(cx,|v,cx|{v.placeholder=placeholder.into();cx.notify();});
             }
         }
     }
 
-    pub(super) fn saved_credentials(&mut self,w:&Window,cx:&mut Context<Desk>) {
-        for i in 0..self.secrets.0.len() {
-            let field=&self.secrets.0[i];
-            if !field.invalid && field.slot.status(self).1.is_none() && !field.last.is_empty() {
-                self.secrets.0[i].clear(w,cx);
+    pub(super) fn saved_credentials(&mut self, stored: StoredCredentials, w: &Window, cx: &mut Context<Desk>) {
+        for (slot, saved) in stored.fields() {
+            let pending = slot.status(self).1.is_some();
+            let Some(field) = self.secrets.0.get_mut(slot.index()) else { continue; };
+            field.saved = saved;
+            if !pending && !field.invalid {
+                field.restore(false, w, cx);
             }
         }
     }
@@ -196,7 +244,7 @@ impl Desk {
                 editor.input.update(cx,|input,cx|input.mask(!editor.visible,cx));
             }
             PrefAction::Erase(_)=>{
-                editor.clear(w,cx);
+                editor.restore(present && staged.is_none(), w, cx);
                 match slot {
                     Secret::Search(i)=>if let Some(state)=&mut p.search {
                         let key=API_FIELDS[i].0;
@@ -273,9 +321,7 @@ impl Desk {
             }),hint,c))
         }else{row.child(click(caption,("pref-secret-label",slot.index()),cx,move|s,w,cx|s.preference_action(action,1,w,cx)))};
         row=row.child(value);
-        let replacing=!editor.last.is_empty();
-        let tip=if present && !replacing && staged.is_none() {"저장된 인증 정보는 표시하지 않습니다. 새 입력값만 확인할 수 있습니다."}
-            else {""};
+        let tip = if visible { "비밀번호 숨기기" } else { "비밀번호 보기" };
         row=row.child(self.credential_button(PrefAction::Reveal(slot),if visible {"EyeOff"}else{"Eye"},tip,visible,cx));
         if present || staged.is_some() {
             row=row.child(self.credential_button(PrefAction::Erase(slot),if staged.is_some() {"RotateCcw"}else{"X"},

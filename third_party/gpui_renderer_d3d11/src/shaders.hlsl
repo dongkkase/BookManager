@@ -51,7 +51,7 @@ float4 backdrop_fragment(float4 pixel: SV_Position): SV_Target {
         float2 delta = backdrop_taps[i].xy / global_viewport_size;
         float2 before = uv - delta;
         float2 after = uv + delta;
-        if (edge > 0.0) {
+        if (bottom > 0.0) {
             before.y = max(before.y, (backdrop_taps[0].z + 0.5) / global_viewport_size.y);
             after.y = min(after.y, (bottom - 0.5) / global_viewport_size.y);
         }
@@ -1423,7 +1423,60 @@ struct PolychromeSprite {
     Corners corner_radii;
 };
 
+// A negative top-left radius denotes the cover preview. The other three
+// lengths carry the two rotation sines and signed padding in device pixels.
+// Inverse projection keeps the atlas image, rounded outline and shadows
+// together without uploading a new raster for each frame.
+float poster_sdf(float2 p, float2 extent, float radius) {
+    float2 q = abs(p) - extent + radius;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+float4 poster_color(PolychromeSprite sprite, float2 pixel) {
+    float dpi = -sprite.corner_radii.top_left;
+    float padding = sprite.corner_radii.bottom_right;
+    float2 rotation = float2(sprite.corner_radii.top_right, sprite.corner_radii.bottom_left) / dpi;
+    float2 cosines = sqrt(saturate(1.0 - rotation * rotation));
+    float2 halfSize = sprite.bounds.size * 0.5;
+    float2 extent = max(halfSize - abs(padding), 0.5);
+    float2 p = pixel - sprite.bounds.origin - halfSize;
+    float depth = cosines.x * cosines.y + (p.y * rotation.x - p.x * rotation.y * cosines.x) / (1200.0 * dpi);
+    float2 localPos = float2(p.x * cosines.x - p.y * rotation.x * rotation.y, p.y * cosines.y) / max(depth, 0.01);
+    float2 pixels = float2(sprite.tile.bounds.size);
+    float2 texel = (0.5 + 0.5 * localPos / extent) * pixels;
+    // Linear interpolation must never sample a neighbouring atlas tile.
+    float2 uv = float2(sprite.tile.bounds.origin) + clamp(texel, 0.5, pixels - 0.5);
+    float2 atlas_size;
+    t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
+    float4 color = t_sprite.SampleLevel(s_sprite, uv / atlas_size, 0.0);
+    if (padding < 0.0) {
+        float2 edge = extent - abs(localPos);
+        color.a *= sprite.opacity * saturate(min(edge.x, edge.y));
+        return color;
+    }
+    float radius = min((localPos.x < 0.0 ? 6.0 : 11.0) * dpi, min(extent.x, extent.y));
+    float d = poster_sdf(localPos, extent, radius);
+    float aa = max(fwidth(d), 0.85);
+    float coverage = saturate(0.5 - d / aa);
+    if (coverage == 1.0) {
+        color.a *= sprite.opacity;
+        return color;
+    }
+    float farEdge = poster_sdf(localPos - float2(0.0, 36.0 * dpi), extent, radius) / dpi + 12.0;
+    float nearEdge = poster_sdf(localPos - float2(0.0, 7.0 * dpi), extent, radius) / dpi + 3.0;
+    float4 shadow = over(float4(3.0, 7.0, 19.0, 117.0 / (1.0 + exp(farEdge * (1.7 / 26.0)))) / 255.0,
+                         float4(3.0, 6.0, 21.0, 80.0 / (1.0 + exp(nearEdge * (1.7 / 10.0)))) / 255.0);
+    float rim = saturate(0.5 - (d - dpi) / aa);
+    float4 frame = over(shadow, float4(1.0, 1.0, 1.0, rim * (46.0 / 255.0)));
+    // The rim and image occupy complementary portions of the same pixel.
+    float a = color.a * coverage;
+    float b = frame.a * (1.0 - coverage);
+    return float4((color.rgb * a + frame.rgb * b) / max(a + b, 0.00001), (a + b) * sprite.opacity);
+}
+
 struct PolychromeSpriteFragmentInput {
+    nointerpolation float4 tile_limits: TEXCOORD3;
+    nointerpolation float gain: TEXCOORD2;
     nointerpolation uint sprite_id: TEXCOORD0;
     float4 position: SV_Position;
     float2 tile_position: POSITION;
@@ -1441,6 +1494,12 @@ PolychromeSpriteFragmentInput polychrome_sprite_vertex(uint vertex_id: SV_Vertex
     float2 tile_position = to_tile_position(vertex.unit_vertex, sprite.tile);
 
     PolychromeSpriteFragmentInput output;
+    float2 atlas_size;
+    t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
+    float2 origin = float2(sprite.tile.bounds.origin);
+    float2 extent = float2(sprite.tile.bounds.size);
+    output.tile_limits = float4((origin + 0.5) / atlas_size, (origin + extent - 0.5) / atlas_size);
+    output.gain = sprite.corner_radii.top_left < 0.0 ? -1.0 : 1.0 + asfloat(sprite.pad);
     output.position = device_position;
     output.tile_position = tile_position;
     bool simple = !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u;
@@ -1450,7 +1509,10 @@ PolychromeSpriteFragmentInput polychrome_sprite_vertex(uint vertex_id: SV_Vertex
 }
 
 float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Target {
-    float4 color = t_sprite.Sample(s_sprite, input.tile_position);
+    if (input.gain < 0.0) return poster_color(poly_sprites[input.sprite_id], input.position.xy);
+    float2 uv = clamp(input.tile_position, input.tile_limits.xy, input.tile_limits.zw);
+    float4 color = t_sprite.Sample(s_sprite, uv);
+    color.rgb = saturate(color.rgb * input.gain);
     if ((input.sprite_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return float4(color.rgb, color.a * input.opacity);
     }

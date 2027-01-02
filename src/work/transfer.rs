@@ -327,6 +327,10 @@ impl Desk {
             self.active_tool_files(paths.to_vec(),replace(Tab::Tools, y, top, height),w,cx);
             return;
         }
+        if self.menu == Menu::Preferences {
+            if !self.transfer_locked() { self.drop_preference_media(paths, w.mouse_position(), cx); }
+            return;
+        }
         if self.transfer_locked() || self.drop_writer_text(paths,w,cx) {return;}
         if let Menu::AuthorEdit(_)=self.menu {self.author_drop(paths,cx);return;}
         if self.menu!=Menu::None {return;}

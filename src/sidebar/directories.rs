@@ -113,9 +113,15 @@ impl Desk {
 
     pub(crate) fn browse_here(&mut self,path:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
         if !self.lib.local || self.pending || !path.is_absolute() {return;}
+        if let Some(id) = self.attach_directory(&path) { self.go(Route::Folder(id), w, cx); }
+    }
+
+    // A catalog reload discards folders reached by browsing the disk. Rebuild
+    // their path without navigating, registering a library or reading the disk.
+    pub(crate) fn attach_directory(&mut self, path: &std::path::Path) -> Option<usize> {
         let mut parent:Option<usize>=None;
         for level in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
-            let Some(id)=self.lib.reference_folder(level) else {return;};
+            let id = self.lib.reference_folder(level)?;
             if self.lib.folders[id].transient {
                 if let Some(p)=parent {
                     self.lib.folders[id].parent=Some(p);
@@ -129,7 +135,7 @@ impl Desk {
             }
             parent=Some(id);
         }
-        if let Some(id)=parent {self.go(Route::Folder(id),w,cx);}
+        parent
     }
 
     pub(crate) fn visit_directory(&mut self,w:&mut Window,cx:&mut Context<Self>) {

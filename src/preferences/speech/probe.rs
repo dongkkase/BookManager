@@ -26,6 +26,29 @@ impl Desk {
             "invalid"=>{self.stage_speech(0,"invalid key");return;}
             "invalid-json"=>{self.stage_speech(1,"{}");return;}
             "clear"=>PrefAction::Erase(Secret::Voice(0)),
+            "show-key" => PrefAction::Reveal(Secret::Voice(0)),
+            "drag-key" | "quick-drag-key" => {
+                let field = self.prefs.secrets.test_input(Secret::Voice(0)).read(cx);
+                let bounds = field.rendered_bounds().expect("visible voice key");
+                let start = point(bounds.left() + px(1.), bounds.center().y);
+                let end = start + point(px(23.), px(0.));
+                let fast = op == "quick-drag-key";
+                w.on_next_frame(move |w, cx| {
+                    let button = MouseButton::Left;
+                    w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                        button, position: start, click_count: 1, ..Default::default()
+                    }), cx);
+                    if !fast {
+                        w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
+                            pressed_button: Some(button), position: end, ..Default::default()
+                        }), cx);
+                    }
+                    w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                        button, position: end, click_count: 1, ..Default::default()
+                    }), cx);
+                });
+                return;
+            }
             "undo-json"=>PrefAction::Erase(Secret::Voice(1)),
             "unknown"|"missing"|"corrupt"|"ready"|"progress"=>{
                 let state=&mut self.prefs.speech;

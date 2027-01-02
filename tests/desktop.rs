@@ -7119,6 +7119,52 @@ fn library_limits_keep_all_roots_reachable_and_display_options_survive_reopen() 
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn cover_preview_refits_ambient_light_after_a_window_resize() {
+    let tmp = tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let launch = sample_books_with(&home, |cmd| { cmd.arg("--window-check"); });
+    let mut app = launch();
+    app.operation("");
+    app.operation("root");
+    app.operation("organize-keys-book");
+    app.operation("organize-keys-focus-detail-pic");
+    assert_eq!(app.operation("organize-keys-enter")["poster"], json!([0, 2, 1]));
+    for (resize, expected) in [("resize-main-width", 618.), ("resize-main-height", 584.)] {
+        app.operation(resize);
+        let view = app.operation("organize-keys-tab");
+        assert_eq!(view["poster"], json!([0, 2, 1]));
+        assert_eq!(view["controls"]["coverAmbientHeight"].as_f64(), Some(expected), "{resize}");
+    }
+    assert_eq!(app.operation("organize-keys-escape")["controls"]["control"], "detail-pic");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn cover_preview_distinguishes_the_image_and_arrows_from_the_backdrop() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = sample_books(home.path())();
+    app.operation("");
+    app.operation("root");
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"));
+    key("book");
+    key("focus-detail-pic");
+    assert_eq!(key("enter")["poster"], json!([0, 2, 1]));
+    assert_eq!(key("bar-preview-image")["poster"], json!([0, 2, 1]));
+    assert_eq!(key("bar-preview-first-prev")["poster"], json!([0, 2, 1]));
+    assert_eq!(key("bar-preview-next")["poster"], json!([1, 2, 1]));
+    let closed = key("bar-preview-backdrop");
+    assert!(closed["poster"].is_null());
+    assert_eq!(closed["controls"]["control"], "detail-pic");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn cover_preview_returns_to_the_magnifier_and_retains_the_focus_ring_on_hover() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books(home.path());
@@ -9930,6 +9976,62 @@ fn result_dialog_copies_every_entry_and_rechecks_output_before_switching(){
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn custom_loading_images_rotate_once_per_job_and_keep_only_a_still_in_reduced_motion() {
+    let tmp = tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let launch = sample_books_with(&home, |cmd| { cmd.arg("--window-check"); });
+    let media = home.join("app/loading-images");
+    let mut private = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+    private.recursive(true).create(&media).unwrap();
+    let gif = "32f0374f228f41b68910521a93d38730.gif";
+    let png = "c733a0017b234ceca765240cf44e281c.png";
+    fs::write(media.join(gif), include_bytes!("../assets/working.gif")).unwrap();
+    fs::write(media.join(png), include_bytes!("../assets/app.png")).unwrap();
+    let settings = json!({"native_preferences": {"loading_images": {
+        "random":true, "selected":gif,
+        "items":[{"id":gif,"name":"하나.gif"},{"id":png,"name":"둘.png"}]
+    }}});
+    fs::write(home.join("app/workspace.json"), settings.to_string()).unwrap();
+    let mut app = launch();
+    app.operation("");
+    app.operation("root");
+    let mut run = |op: &str| app.operation(&format!("closing-{op}"))["work"]["job"].clone();
+    let mut previous = Value::Null;
+    for reduced in [false, false, true, true] {
+        run(if reduced { "lock-reduced" } else { "lock-full" });
+        let job = run("start");
+        let choice = &job["customImage"];
+        assert!(choice == gif || choice == png, "{job}");
+        assert_ne!(&previous, choice);
+        previous = choice.clone();
+        let animated = !reduced && choice == gif;
+        let started = std::time::Instant::now();
+        loop {
+            let current = run("lock-wait");
+            assert_eq!(&current["customImage"], choice);
+            let frames = current["frames"].as_u64().unwrap();
+            if frames >= 1 && (frames > 1) == animated { break; }
+            assert!(started.elapsed().as_secs() < 8, "{current}");
+            thread::sleep(Duration::from_millis(60));
+        }
+        assert_eq!(&run("lock-index")["customImage"], choice);
+        assert!(run("release").is_null());
+    }
+    run("lock-full");
+    assert_eq!(app.operation("epub")["error"], false);
+    assert!(app.operation("status")["opening"].is_null());
+    assert_eq!(app.operation("viewer-opening")["opening"], json!([112., 112., 0., 0.]));
+    assert!(app.operation("status")["opening"].is_null());
+    app.operation("close");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn work_lock_follows_real_phases_restores_focus_and_waits_for_the_worker(){
     let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
     let home=tmp.path().canonicalize().unwrap();
@@ -10014,8 +10116,11 @@ fn work_lock_follows_real_phases_restores_focus_and_waits_for_the_worker(){
     assert_eq!(run("escape")["cancelled"],false);
     run("release");
     run("start");
-    run("lock-card");
-    complete(&|j|j["images"]==8 && j["mode"]=="Files",&mut run);
+    let ordinary = run("lock-card");
+    assert_eq!(ordinary["mode"], "Files");
+    assert_eq!(ordinary["count"], 0);
+    run("lock-move-photos");
+    complete(&|j|j["images"]==2 && j["mode"]=="Move",&mut run);
     run("release");
     for (task, label) in [("organizer", "처리 중"), ("renamer", "이름 변경 중")] {
         run(task);
@@ -11064,6 +11169,10 @@ fn metadata_first_drag_handles_a_fast_reverse_selection_and_a_held_mouse() {
     let press = app.operation("organize-gesture-field-meta-press");
     assert_eq!(press["work"]["metadata"]["fieldFocused"], true);
     assert_eq!(press["work"]["metadata"]["selection"], json!([0,0]));
+    let quick = app.operation("organize-gesture-field-meta-quick-release");
+    assert_eq!(quick["work"]["metadata"]["selection"], json!([0,5]));
+    app.operation("organize-keys-shift-tab");
+    app.operation("organize-gesture-field-meta-press");
     let released = app.operation("organize-gesture-field-meta-release");
     assert_eq!(released["work"]["metadata"]["selection"], json!([0,5]));
     assert_eq!(released["work"]["metadata"]["draft"], false);

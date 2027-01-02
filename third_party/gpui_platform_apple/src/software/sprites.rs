@@ -30,6 +30,10 @@ impl Canvas {
     pub fn image(&mut self, sprite: &PolychromeSprite, tile: &Bitmap) {
         let rect = Rect::from(sprite.bounds);
         if rect.width() <= 0. || rect.height() <= 0. || tile.stride != 4 { return; }
+        if sprite.corner_radii.top_left.0 < 0. {
+            self.poster(sprite, tile, rect);
+            return;
+        }
         // ObjectFit::Cover uses a sub-tile centered on the visible crop.
         // The backing bitmap may be larger than the UV rectangle in the scene.
         let source = sprite.tile.bounds;
@@ -38,14 +42,71 @@ impl Canvas {
         let sy = source.size.height.0 as f32 / rect.height();
         let rounded = sprite.corner_radii != Default::default();
         let gray = sprite.grayscale.as_bool();
+        let gain = 1. + f32::from_bits(sprite.pad);
         self.paint(rect.clip(sprite.content_mask.bounds.into()), |pixel, x, y| {
             let [b, g, r, a] = tile.sample::<4>(u + (x - rect.left) * sx, v + (y - rect.top) * sy);
-            let color: Pixel = if gray {
+            let mut color: Pixel = if gray {
                 let n = (r as f32 * 0.2126 + g as f32 * 0.7152 + b as f32 * 0.0722 + 0.5) as u8;
                 [n, n, n, a]
             } else { [r, g, b, a] };
+            if gain != 1. {
+                for c in &mut color[..3] { *c = (f32::from(*c) * gain + 0.5) as u8; }
+            }
             let opacity = if rounded { rect.coverage(x, y, sprite.corner_radii) } else { 1. };
             over(pixel, color, sprite.opacity * opacity);
+        });
+    }
+
+    // Same inverse projection as the Metal and D3D11 cover preview passes.
+    // The software atlas stores one bitmap per texture.
+    fn poster(&mut self, sprite: &PolychromeSprite, tile: &Bitmap, rect: Rect) {
+        let radii = sprite.corner_radii;
+        let dpi = -radii.top_left.0;
+        let pad = radii.bottom_right.0;
+        let (sx, sy) = (radii.top_right.0 / dpi, radii.bottom_left.0 / dpi);
+        let (cx, cy) = ((1. - sx * sx).sqrt(), (1. - sy * sy).sqrt());
+        let (ox, oy) = ((rect.left + rect.right) * 0.5, (rect.top + rect.bottom) * 0.5);
+        let w = (rect.width() * 0.5 - pad.abs()).max(0.5);
+        let h = (rect.height() * 0.5 - pad.abs()).max(0.5);
+        let tx = tile.width as f32 * 0.5 / w;
+        let ty = tile.height as f32 * 0.5 / h;
+        let focal = 1200. * dpi;
+        self.paint(rect.clip(sprite.content_mask.bounds.into()), |pixel, x, y| {
+            let (u, v) = (x - ox, y - oy);
+            let depth = (cy * cx + (v * sx - u * sy * cx) / focal).max(0.01);
+            let (a, b) = ((u * cx - v * sy * sx) / depth, v * cy / depth);
+            let sample = || {
+                let [blue, green, red, alpha] = tile.sample::<4>((a + w) * tx, (b + h) * ty);
+                [red, green, blue, alpha]
+            };
+            if pad < 0. {
+                let edge = (w - a.abs()).min(h - b.abs());
+                if edge > 0. { over(pixel, sample(), sprite.opacity * edge.min(1.)); }
+                return;
+            }
+            let r = (dpi * if a < 0. { 6. } else { 11. }).min(w).min(h);
+            let distance = |b: f32| {
+                let dx = a.abs() - w + r;
+                let dy = b.abs() - h + r;
+                if dx > 0. && dy > 0. { (dx * dx + dy * dy).sqrt() - r } else { dx.max(dy) - r }
+            };
+            let d = distance(b);
+            let aa = (1. / depth).clamp(0.85, 2.);
+            let coverage = (0.5 - d / aa).clamp(0., 1.);
+            if coverage == 1. {
+                over(pixel, sample(), sprite.opacity);
+                return;
+            }
+            let far = distance(b - 36. * dpi) / dpi + 12.;
+            if far > 96. { return; }
+            let near = distance(b - 7. * dpi) / dpi + 3.;
+            let mut frame = *pixel;
+            over(&mut frame, [3, 7, 19, 117], 1. / (1. + (far * (1.7 / 26.)).exp()));
+            over(&mut frame, [3, 6, 21, 80], 1. / (1. + (near * (1.7 / 10.)).exp()));
+            over(&mut frame, [255, 255, 255, 46], 0.5 - (d - dpi) / aa);
+            let mut image = *pixel;
+            if coverage > 0. { over(&mut image, sample(), 1.); }
+            *pixel = super::canvas::mix(*pixel, super::canvas::mix(frame, image, coverage), sprite.opacity);
         });
     }
 

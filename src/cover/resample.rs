@@ -3,18 +3,16 @@
 use super::{raster, Picture};
 use crate::Desk;
 use gpui::{App, AppContext, Context, ImageId, Window};
-use image::{ImageBuffer, Rgba, imageops};
 use std::{cell::RefCell, collections::{HashMap, HashSet}};
 
-const LIMIT: usize = 32;
+// A dense grid and a list with small covers can fit more than 32 items.
+// Use the decoded cover limit and keep the same separate pixel budget.
+const LIMIT: usize = super::cache::CAPACITY;
 const BYTES: usize = 16 * 1024 * 1024;
 const WORKERS: usize = 3;
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
-struct Target(ImageId, u32, u32, Operation);
-
-#[derive(Clone, Copy, Hash, PartialEq, Eq)]
-enum Operation { Resize, Brighten }
+struct Target(ImageId, u32, u32);
 
 impl Target {
     fn new(image: &Picture, width: f32, height: f32, density: f32, contain: bool) -> Option<Self> {
@@ -25,30 +23,12 @@ impl Target {
         if !(fit > 0. && fit < 1.) { return None; }
         let w = (a as f32 * fit).ceil() as u32;
         let h = (b as f32 * fit).ceil() as u32;
-        (w < a && h < b && w * h <= 1_000_000).then_some(Self(image.id, w, h, Operation::Resize))
-    }
-
-    fn hover(source: &Picture) -> Option<Self> {
-        let (a, b) = raster::dimensions(source);
-        (a > 0 && b > 0 && a.saturating_mul(b) <= 1_000_000)
-            .then_some(Self(source.id, a, b, Operation::Brighten))
+        (w < a && h < b && w * h <= 1_000_000).then_some(Self(image.id, w, h))
     }
 
     fn render(self, source: &Picture) -> Option<Picture> {
         let (a, b) = raster::dimensions(source);
-        if self.3 == Operation::Brighten {
-            // CSS brightness(1.08) multiplies the sRGB channels. Preserve
-            // transparency and never change pixels shared with another view.
-            let mut data = source.as_bytes(0)?.to_vec();
-            for pixel in data.as_chunks_mut::<4>().0 {
-                for channel in &mut pixel[..3] {
-                    *channel = ((u16::from(*channel) * 108 + 50) / 100).min(255) as u8;
-                }
-            }
-            return ImageBuffer::from_raw(a, b, data).map(raster::texture);
-        }
-        let data = ImageBuffer::<Rgba<u8>, _>::from_raw(a, b, source.as_bytes(0)?)?;
-        Some(raster::texture(imageops::resize(&data, self.1, self.2, imageops::FilterType::Triangle)))
+        leaf::thumbnail::shrink_bgra(source.as_bytes(0)?, (a, b), self.1, self.2).map(raster::texture)
     }
 }
 
@@ -92,12 +72,6 @@ impl Thumbnails {
         let density = self.0.borrow().density;
         let Some(key) = Target::new(&image, width, height, density, contain) else { return image; };
         self.request(key, &image).unwrap_or(image)
-    }
-
-    // Use the displayed thumbnail and the existing bounded worker queue.
-    // One result serves every frame of the enter and leave transitions.
-    pub(crate) fn highlight(&self, image: &Picture) -> Option<Picture> {
-        self.request(Target::hover(image)?, image)
     }
 
     fn request(&self, key: Target, image: &Picture) -> Option<Picture> {
@@ -146,15 +120,31 @@ mod tests {
     use image::{RgbaImage, Rgba};
 
     #[test]
-    fn shelf_hover_scales_only_color_channels_and_reuses_a_single_request() {
-        let source = raster::texture(RgbaImage::from_raw(2, 1, vec![0, 50, 250, 77, 16, 130, 220, 255]).unwrap());
-        let mut cache = Thumbnails::default();
-        for _ in 0..10 { assert!(cache.highlight(&source).is_none()); }
-        let pending = &cache.0.get_mut().waiting;
-        assert_eq!(pending.len(), 1);
-        let bright = pending[0].0.render(&source).unwrap();
-        assert_eq!(bright.as_bytes(0).unwrap(), &[0, 54, 255, 77, 17, 140, 238, 255]);
-        assert_eq!(source.as_bytes(0).unwrap(), &[0, 50, 250, 77, 16, 130, 220, 255]);
+    fn shelf_edges_match_the_lanczos_filter_when_displayed_at_half_size() {
+        let bitmap = RgbaImage::from_fn(500, 740, |x, _| {
+            Rgba([if x < 250 { 255 } else { 0 }, 30, 10, 255])
+        });
+        let source = raster::texture(bitmap);
+        let target = Target::new(&source, 250., 370., 1., true).unwrap();
+        let reduced = target.render(&source).unwrap();
+        let pixels = reduced.as_bytes(0).unwrap();
+        // A triangle filter blends 1/8 of the adjacent ink into the paper.
+        assert!(pixels[124 * 4] >= 238 && pixels[125 * 4] <= 17);
+        assert_eq!(raster::dimensions(&source), (500, 740));
+    }
+
+    #[test]
+    fn a_dense_shelf_filters_the_last_row_as_well_as_the_first() {
+        let mut thumbnails = Thumbnails::default();
+        thumbnails.0.get_mut().density = 1.;
+        // Ten columns and six rows of small covers fit within 1,280 × 900.
+        for _ in 0..60 {
+            let source = raster::texture(RgbaImage::new(160, 240));
+            thumbnails.fit(source, 80., 120., true);
+        }
+        let frame = thumbnails.0.get_mut();
+        assert_eq!(frame.waiting.len(), 60);
+        assert_eq!(frame.bytes, 60 * 80 * 120 * 4);
     }
 
     #[test]
@@ -183,6 +173,25 @@ mod tests {
         for size in 1..=80 {
             cache.fit(source.clone(), size as f32, 50., true);
         }
-        assert_eq!(cache.0.get_mut().waiting.len(), LIMIT);
+        assert_eq!(cache.0.get_mut().waiting.len(), 80);
+    }
+
+    #[test]
+    fn visible_thumbnails_still_obey_the_pixel_and_entry_limits() {
+        let mut thumbnails = Thumbnails::default();
+        thumbnails.0.get_mut().density = 1.;
+        for _ in 0..LIMIT + 1 {
+            thumbnails.fit(raster::texture(RgbaImage::new(2, 2)), 1., 1., true);
+        }
+        assert_eq!(thumbnails.0.get_mut().waiting.len(), LIMIT);
+        let mut thumbnails = Thumbnails::default();
+        let large = raster::texture(RgbaImage::new(1001, 1001));
+        for side in (990..=1000).rev() {
+            let key = Target::new(&large, side as f32, side as f32, 1., true).unwrap();
+            thumbnails.request(key, &large);
+        }
+        let frame = thumbnails.0.get_mut();
+        assert_eq!(frame.waiting.len(), 4);
+        assert!(frame.bytes <= super::BYTES);
     }
 }

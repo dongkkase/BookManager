@@ -9,6 +9,7 @@ use std::{
 use gpui::{AssetSource, RenderImage, SharedString};
 use image::{Frame, ImageReader, RgbaImage};
 use crate::library::Seed;
+use leaf::thumbnail::fit_cover;
 
 pub struct Icons(HashMap<String, String>);
 impl Icons {
@@ -143,7 +144,7 @@ pub fn native_cover_format(format:&str) -> bool {
 
 fn sound_cover(path:&Path,large:bool) -> Option<Picture> {
     let bytes = crate::publication::artwork::audio_thumbnail(path).ok()?;
-    decode_cover(bytes,large)
+    decode_source(bytes, large)
 }
 
 fn cover_candidates(mut names:Vec<(u8,String,usize)>, comic: bool)->Vec<(String,usize)> {
@@ -164,9 +165,9 @@ fn cover_entry(name:&str)->bool {
 }
 
 fn decode_entry(name:&str,data:Vec<u8>,large:bool)->Option<Picture> {
-    if !name.ends_with(".svg") {return decode_cover(data,large);}
+    if !name.ends_with(".svg") {return decode_source(data, large);}
     let size=leaf::epub::svg_size(&data)?;
-    let factor=(if large {1620.} else {540.})/size.w.max(size.h);
+    let factor=(if large {1620.} else {750.})/size.w.max(size.h);
     let (w,h)=((size.w*factor).round() as u32,(size.h*factor).round() as u32);
     let rgba=leaf::epub::svg_pixels(&data,w,h,false)?;
     Some(texture(RgbaImage::from_raw(w,h,rgba)?))
@@ -230,14 +231,14 @@ fn native_page(file: File, pdf_path: Option<&Path>, usage: CoverUse, result: &mu
     let large = matches!(usage, CoverUse::Large | CoverUse::Poster);
     use leaf::Size;
     let bytes=leaf::preview_bytes::read(file).ok()?;
-    let bounds = if large {Size {w:1080.,h:1620.}} else {Size { w: 300., h: 450. }};
+    let bounds = if large {Size {w:1080.,h:1620.}} else {Size { w: 500., h: 750. }};
     let page = if let Some(path) = pdf_path {
         let pdf = leaf::pdf::Pdf::new(Arc::new(bytes)).ok()?;
         if usage == CoverUse::Poster {
             return leaf::pdf::original_cover(&pdf, (1400, 2000)).map(texture);
         }
         if usage == CoverUse::Catalog {
-            let cover = leaf::pdf::catalog_cover(&pdf, (360, 540));
+            let cover = leaf::pdf::catalog_cover(&pdf, SHELF_SIZE);
             let resolution = cover.as_ref().map(|image| image.original);
             result.caption = crate::publication::info::ShelfCaption::pdf(&pdf, path, resolution).map(Arc::new);
             return cover.map(|image| texture(image.pixels));
@@ -319,15 +320,57 @@ pub fn full_bitmap(path:&Path)->Option<Picture> {
     decode_cover(std::fs::read(path).ok()?,true)
 }
 
+// Shelf pictures are already BGRA. Only downsize unusually large overrides,
+// without converting the channels or round-tripping through a lossy codec.
+pub(crate) fn slide_picture(image: Picture) -> Option<Picture> {
+    let size = image.size(0);
+    let (w, h) = (size.width.0 as u32, size.height.0 as u32);
+    // A 500 × 750 shelf cover fits the same memory budget as 540 × 720.
+    // Keep its existing atlas entry when a move starts.
+    if w <= 540 && h <= SHELF_SIZE.1 && w * h <= 540 * 720 { return Some(image); }
+    let scale = (540. / w as f32).min(720. / h as f32);
+    let dimension = |n| ((n as f32 * scale).round() as u32).max(1);
+    let resized = leaf::thumbnail::shrink_bgra(image.as_bytes(0)?, (w, h), dimension(w), dimension(h))?;
+    Some(Arc::new(RenderImage::new([Frame::new(resized)])))
+}
+
+pub(crate) fn thumbnail_jpeg(image: &Picture, quality: u8) -> Option<Vec<u8>> {
+    let size = image.size(0);
+    let pixels = image.as_bytes(0)?;
+    let mut rgb = Vec::with_capacity(pixels.len() / 4 * 3);
+    for px in pixels.as_chunks::<4>().0 { rgb.extend([px[2], px[1], px[0]]); }
+    let mut data = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, quality)
+        .encode(&rgb, size.width.0 as u32, size.height.0 as u32, image::ExtendedColorType::Rgb8).ok()?;
+    Some(data)
+}
+
 pub fn thumbnail(path: &Path) -> Option<Picture> {
     let info = path.symlink_metadata().ok()?;
     if !info.is_file() || info.len() > 8 * 1024 * 1024 {
         return None;
     }
-    decode_cover(std::fs::read(path).ok()?,false)
+    decode_source(std::fs::read(path).ok()?, false)
 }
 
-pub(crate) fn decode_cover(data: Vec<u8>,large:bool) -> Option<Picture> {
+// Keep the existing 500 px library thumbnail intact until we know its
+// display size. A separate budget applies to transient search and job images.
+const SHELF_SIZE: (u32, u32) = (500, 2000);
+const POSTER_SIZE: (u32, u32) = (1400, 2000);
+
+pub(crate) fn shelf_thumbnail(image: image::DynamicImage) -> image::DynamicImage {
+    fit_cover(image, SHELF_SIZE)
+}
+
+fn decode_source(data: Vec<u8>, large: bool) -> Option<Picture> {
+    decode_bounded(data, if large { POSTER_SIZE } else { SHELF_SIZE })
+}
+
+pub(crate) fn decode_cover(data: Vec<u8>, large: bool) -> Option<Picture> {
+    decode_bounded(data, if large { POSTER_SIZE } else { (360, 540) })
+}
+
+fn decode_bounded(data: Vec<u8>, bounds: (u32, u32)) -> Option<Picture> {
     let raster = if leaf::comic::extended::recognized(&data) {
         leaf::comic::extended::decode(&data, 8192, 16384, 32 << 20).ok()?
     } else {
@@ -339,7 +382,23 @@ pub(crate) fn decode_cover(data: Vec<u8>,large:bool) -> Option<Picture> {
         reader.limits(limits);
         reader.decode().ok()?
     };
-    let (width,height)=if large {(1400,2000)} else {(360,540)};
-    let scaled = if raster.width() > width || raster.height() > height { raster.thumbnail(width,height) } else { raster };
-    Some(texture(scaled.into_rgba8()))
+    Some(texture(fit_cover(raster, bounds).into_rgba8()))
+}
+
+#[cfg(test)]
+mod cover_tests {
+    use super::{shelf_thumbnail, thumbnail};
+    use image::{DynamicImage, GenericImageView, ImageFormat};
+
+    #[test]
+    fn gallery_uses_the_full_saved_thumbnail_and_bounds_tall_images() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let original = DynamicImage::new_rgb8(500, 751);
+        original.save_with_format(file.path(), ImageFormat::Png).unwrap();
+        let saved = thumbnail(file.path()).unwrap();
+        assert_eq!((saved.size(0).width.0, saved.size(0).height.0), (500, 751));
+        assert_eq!(shelf_thumbnail(DynamicImage::new_rgb8(1000, 1500)).dimensions(), (500, 750));
+        assert_eq!(shelf_thumbnail(DynamicImage::new_rgb8(200, 300)).dimensions(), (200, 300));
+        assert_eq!(shelf_thumbnail(DynamicImage::new_rgb8(400, 4000)).dimensions(), (200, 2000));
+    }
 }

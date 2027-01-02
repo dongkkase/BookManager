@@ -133,9 +133,7 @@ impl Cover {
             Rotation::Horizontal | Rotation::FlippedHorizontal => (max_h, max_w),
             _ => (max_w, max_h),
         };
-        if image.width() > max_w || image.height() > max_h {
-            image = image.thumbnail(max_w, max_h);
-        }
+        image = crate::thumbnail::fit_cover(image, (max_w, max_h));
         Some(match self.rotation {
             Rotation::None => image,
             Rotation::Horizontal => image.rotate90(),

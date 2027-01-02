@@ -45,7 +45,8 @@ impl Desk {
         let height = (self.grid.height - 32.).max(1.);
         let size = if reduced { 72. } else { (width * 0.42).min(150.) }.min(height * 0.35);
         let picture = if reduced { self.art.logo(size, false).into_any_element() }
-            else { img(reader_loading_image()).id("scan-loading").size(px(size)).flex_none().mb(px(-26.)).into_any_element() };
+            else { div().size(px(size)).flex_none().when(!crate::custom_media::loading::configured(cx), |n| n.mb(px(-26.)))
+                .child(crate::custom_media::loading::Indicator("scan-loading")).into_any_element() };
         let text = shaped_caption(face.truncate(caption, px(width), w), leading(face.size, 1.4)).flex_none().id("scan-caption");
         let content = col().min_h_full().w_full().items_center().justify_center().p(px(16.)).gap(px(12.))
             .child(picture).child(title_hint(text, caption, c))

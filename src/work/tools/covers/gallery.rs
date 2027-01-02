@@ -106,7 +106,7 @@ impl Desk {
         let layout = Grid::new(l, &t.gallery_scroll);
         let (width, height) = (layout.width, layout.height);
         let mut grid_view = layout.list("cover-archive-grid");
-        let origin = t.scope.as_ref().and_then(|scope| t.origins.get(scope));
+        let origin = t.current_origin();
         let mut line_items = layout.row();
         for (i, entry) in grid.items.iter().enumerate() {
             let selected = matches!(origin, Some(Origin::Archive(path, name)) if *path == book.path && name == &entry.name);

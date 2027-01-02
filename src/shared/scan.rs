@@ -51,7 +51,7 @@ fn live(checked: Option<i64>, now: i64) -> bool {
 }
 
 impl Stage<'_> {
-    // Sample cached covers while walking and comparing the index. Opening
+    // Sample cached covers while comparing the index, after discovery. Opening
     // books for this animation would double the work on a first scan.
     fn sample(&self, index: usize, entry: &Entry) {
         if (index >= 6 && !index.is_multiple_of(128)) || !self.progress.needs_library_sample() {
@@ -188,7 +188,7 @@ fn prepare_index(db:&Connection,files:&[Entry],old:&mut HashMap<String,(String,u
         spelling.execute([&e.path])?;
         if cfg!(target_os="macos") && !e.path.is_ascii() {spelling.execute([e.path.nfc().collect::<String>()])?;}
         if let Some((_,bytes,ms))=old.remove(&e.path) {
-            if !e.same(bytes,ms) {report.updated+=1;}
+            if !e.same(bytes,ms) {report.updated+=1;} else {stage.sample(i, e);}
         } else {report.added+=1;}
     }
     batch.commit()?;
@@ -316,7 +316,6 @@ impl Shared {
                 entries
             }
             Scope::Folder{root,dir,recursive}=>{
-                stage.progress.library_stage(false);
                 force=false;
                 let (update,mut walk)=folder::Refresh::prepare(roots,&root,&dir,recursive,&mut report,stage)?;
                 let files=std::mem::take(&mut walk.files);
@@ -331,7 +330,7 @@ impl Shared {
             }
         };
         report.total=files.len();
-        if tree.is_some(){stage.progress.library_stage(true);}
+        if tree.is_some() && refresh.is_none() { stage.progress.library_stage(true); }
         let covers=extract::prepare(db,&files,force,optimize,stage,&mut report)?;
         if let Some(walk)=&tree {walk.verify(stage)?;}
         for (i,f) in files.drain(..).enumerate() {

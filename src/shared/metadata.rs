@@ -184,7 +184,7 @@ impl Draft {
         self.verify(&link.read()?,path)?;
         let mut data=fields.clone();
         for value in data.values_mut() {*value=value.trim().to_string();}
-        let cover=cover::Cover::prepare(link,self,path,p)?;
+        let cover=cover::Cover::prepare(link,self,path)?;
         let image=if let Change::Set(pic)=&self.change {Some(pic)} else {None};
         let mut embedded=self.embedded.clone();
         let mut adjustment=None;
@@ -200,7 +200,7 @@ impl Draft {
             text::related(&link.read()?,path,hash,p)?
         } else {vec![]};
         if self.media!=Media::Text {
-            for k in self.media.keys().chain(["modified","pdf_metadata","publish_date"]) {
+            for k in self.media.keys().chain(["added","modified","pdf_metadata","publish_date"]) {
                 if let Some(v)=embedded.get(k) {data.insert(k,v.clone());}
             }
         }

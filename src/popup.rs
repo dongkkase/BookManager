@@ -8,7 +8,7 @@ mod context;
 mod collections;
 mod question;
 mod cover_picker;
-pub(crate) use cover_picker::cover_file;
+pub(crate) use cover_picker::{cover_file, open_files};
 #[cfg(all(feature = "visual-checks", target_os = "macos"))]
 pub(crate) use question::sheet_attached;
 pub(crate) use question::{approval, choice, primary_choice, question, yes_no};

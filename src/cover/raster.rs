@@ -1,5 +1,4 @@
-//! Native BGRA textures. Compute once for each opened cover, then use a small
-//! projection surface while the pointer moves.
+//! Native BGRA textures for the cover, page ambience and dashboard.
 use crate::Picture;
 use gpui::RenderImage;
 use image::{RgbaImage,Rgba,Frame};
@@ -83,13 +82,15 @@ pub struct Halo {
 }
 
 pub fn ambient(source:&Picture,display_height:f32)->Option<Halo> {
-    blurred_edges(source,display_height,360.)
+    // Each of the three box passes may round out by a texel. Give the
+    // glow room to fade to zero even when a tiny source is enlarged.
+    blurred_edges(source, display_height, 360., 3)
 }
 
 // The viewer can show several pages at once. Keep each cached glow small,
 // retaining the same blur radius in logical screen pixels as the cover.
 pub(crate) fn page_ambient(source:&Picture,display_height:f32)->Option<Halo> {
-    blurred_edges(source,display_height,144.)
+    blurred_edges(source, display_height, 144., 0)
 }
 
 // A tiled PNG arrives as one small sample of the entire page. Restore
@@ -103,10 +104,10 @@ pub(crate) fn strip_ambient(source: &Picture, width: f32, height: f32) -> Option
     let scale = (1. / 20_f32).min(2048. / height).min(144. / width);
     let raster = |size: f32| (size * scale).round().max(1.) as u32;
     let edges = image::imageops::resize(&edges, raster(width), raster(height), image::imageops::FilterType::Triangle);
-    Some(blur_halo(edges, (74. * scale).max(0.5), height))
+    Some(blur_halo(edges, (74. * scale).max(0.5), height, 0))
 }
 
-fn blurred_edges(source:&Picture,display_height:f32,limit:f32)->Option<Halo> {
+fn blurred_edges(source: &Picture, display_height: f32, limit: f32, guard: u32) -> Option<Halo> {
     let (w,h)=dimensions(source);
     if w==0 || h==0 {return None;}
     // At low zoom reduce the sample size instead of shrinking the CSS blur.
@@ -117,11 +118,11 @@ fn blurred_edges(source:&Picture,display_height:f32,limit:f32)->Option<Halo> {
     let edges = paint_edges(source.as_bytes(0)?, w, h, sample);
     let scale = edges.height() as f32 / display_height.max(1.);
     let sigma = (74. * scale).clamp(0.5, max_sigma);
-    Some(blur_halo(edges, sigma, display_height))
+    Some(blur_halo(edges, sigma, display_height, guard))
 }
 
-fn blur_halo(edges: RgbaImage, sigma: f32, display_height: f32) -> Halo {
-    let pad=(sigma*2.75).ceil() as u32;
+fn blur_halo(edges: RgbaImage, sigma: f32, display_height: f32, guard: u32) -> Halo {
+    let pad = (sigma * 2.75).ceil() as u32 + guard;
     let width=edges.width()+2*pad;
     let height=edges.height()+2*pad;
     let mut dst=RgbaImage::new(width,height);
@@ -142,68 +143,6 @@ fn blur_halo(edges: RgbaImage, sigma: f32, display_height: f32) -> Halo {
     }
     Halo {image:texture(glow),width:width as f32/edges.width() as f32,
         height:height as f32/edges.height() as f32,display_height}
-}
-
-pub const PAD:f32=1.14;
-
-#[derive(Clone, Copy)]
-pub(super) struct Projection {
-    x: (f32, f32),
-    y: (f32, f32),
-    focal: f32,
-    source: [f32; 2],
-    extent: [f32; 2],
-}
-
-impl Projection {
-    // Invert the rotation for both rasterization and pointer hit testing.
-    // The transparent margin around the texture belongs to the backdrop.
-    fn unproject(self, u: f32, v: f32) -> (f32, f32) {
-        let (sx, cx) = self.x;
-        let (sy, cy) = self.y;
-        let inverse = 1. / (cy * cx + (v * sx - u * sy * cx) / self.focal);
-        ((u * cx - v * sy * sx) * inverse, v * cy * inverse)
-    }
-
-    pub(super) fn contains(self, [x, y]: [f32; 2]) -> bool {
-        let (a, b) = self.unproject(x * self.extent[0], y * self.extent[1]);
-        a.abs() <= self.source[0] && b.abs() <= self.source[1]
-    }
-}
-
-pub(super) fn tilt(source:Picture,point:(f32,f32),height:f32)->Option<(Picture, Projection)> {
-    let (w,h)=dimensions(&source);
-    if w==0 || h==0 {return None;}
-    let src=source.as_bytes(0)?;
-    let scale=(1080./w.max(h) as f32).min(1.);
-    let ow=(w as f32*scale*PAD).ceil() as u32;
-    let oh=(h as f32*scale*PAD).ceil() as u32;
-    let mut out=RgbaImage::new(ow,oh);
-    let projection = Projection {
-        x: (-point.1 * 6f32.to_radians()).sin_cos(),
-        y: (point.0 * 6f32.to_radians()).sin_cos(),
-        focal: 1200. * h as f32 / height.max(1.),
-        source: [w as f32 * 0.5, h as f32 * 0.5],
-        extent: [ow as f32, oh as f32].map(|n| n / (2. * scale * PAD)),
-    };
-    for (x,y,pixel) in out.enumerate_pixels_mut() {
-        let u=(x as f32+0.5-ow as f32*0.5)/scale;
-        let v=(y as f32+0.5-oh as f32*0.5)/scale;
-        let (a, b) = projection.unproject(u, v);
-        let a = a + (w as f32 - 1.) * 0.5;
-        let b = b + (h as f32 - 1.) * 0.5;
-        if a<0. || a>=w as f32 || b<0. || b>=h as f32 {continue;}
-        let (ix,iy)=(a as u32,b as u32);
-        let left=(iy*w+ix) as usize*4;
-        let right=left+usize::from(ix+1<w)*4;
-        let next=usize::from(iy+1<h)*w as usize*4;
-        let (fx,fy)=(a-ix as f32,b-iy as f32);
-        for k in 0..4 {
-            let blend=|i:usize|src[left+i+k] as f32*(1.-fx)+src[right+i+k] as f32*fx;
-            pixel.0[k]=(blend(0)*(1.-fy)+blend(next)*fy).round() as u8;
-        }
-    }
-    Some((texture(out), projection))
 }
 
 #[cfg(test)]
@@ -241,13 +180,25 @@ mod tests {
         let picture=texture(img);
         let halo=ambient(&picture,660.).unwrap();
         assert!(halo.width>1. && halo.height>1.);
-        let (result, projection) = tilt(picture, (1., -0.5), 620.).unwrap();
-        assert_eq!(result.as_bytes(0).unwrap()[3],0);
-        assert!(projection.contains([0., 0.]));
-        assert!(projection.contains([-1.005, 0.]));
-        assert!(!projection.contains([0.99, 0.]));
-        assert!(!projection.contains([-1.1, 0.]));
-        assert!(!projection.contains([0., 1.1]));
+        let data = halo.image.as_bytes(0).unwrap();
+        assert_eq!(data[3], 0);
+        assert_eq!(data.last().copied(), Some(0));
+    }
+
+    #[test]
+    fn enlarged_cover_glow_fades_completely_on_all_four_edges() {
+        for (width, height) in [(25, 38), (80, 120), (249, 360), (771, 1114)] {
+            let white = texture(RgbaImage::from_pixel(width, height, Rgba([255; 4])));
+            for display in [542., 1114., 1630., 2780.] {
+                let glow = ambient(&white, display).unwrap().image;
+                let (w, h) = dimensions(&glow);
+                let bytes = glow.as_bytes(0).unwrap();
+                let alpha = |x, y| bytes[((y * w + x) * 4 + 3) as usize];
+                assert!(alpha(w / 2, h / 2) > 0);
+                assert!((0..w).all(|x| alpha(x, 0) == 0 && alpha(x, h - 1) == 0));
+                assert!((0..h).all(|y| alpha(0, y) == 0 && alpha(w - 1, y) == 0));
+            }
+        }
     }
 
     #[test]
@@ -271,7 +222,7 @@ mod tests {
         let edges = RgbaImage::from_fn(64, 64, |x, _| {
             if x % 2 == 0 { Rgba([255, 0, 0, 255]) } else { Rgba([0, 0, 255, 255]) }
         });
-        let halo = blur_halo(edges, 5., 950.);
+        let halo = blur_halo(edges, 5., 950., 0);
         let (w, h) = dimensions(&halo.image);
         let center = ((h / 2 * w + w / 2) * 4) as usize;
         let color = &halo.image.as_bytes(0).unwrap()[center..center + 4];
@@ -283,7 +234,7 @@ mod tests {
         let blank = RgbaImage::from_pixel(16, 16, Rgba([255, 255, 255, 0]));
         let edges = paint_edges(blank.as_raw(), 16, 16, 360.);
         assert!(edges.pixels().all(|pixel| pixel.0 == [5, 5, 5, 255]));
-        let halo = blur_halo(edges, 1., 16.);
+        let halo = blur_halo(edges, 1., 16., 0);
         let (w, h) = dimensions(&halo.image);
         let center = ((h / 2 * w + w / 2) * 4) as usize;
         assert_eq!(&halo.image.as_bytes(0).unwrap()[center..center + 4], &[0, 0, 0, 255]);

@@ -119,7 +119,7 @@ impl Pane<'_, '_> {
         let track = self.editor.nav.track(key, track, c).id(("image-range", i))
             .on_hover(self.cx.listener(|_, _, _, cx| cx.notify()))
             .on_mouse_down(MouseButton::Left, self.cx.listener(move |s, e: &MouseDownEvent, w, cx| {
-                s.image_press(&anchor, e.position, Some((i, min, max)), w, cx);
+                s.image_press(&anchor, e.position, pointer::Target::Slider(i, min, max), w, cx);
             }));
         let line = row().w_full().child(label(name.to_owned(), 12., 400., c.ink)).child(grow())
             .child(label(value.to_string(), 12., 400., c.muted));
@@ -163,7 +163,7 @@ impl Pane<'_, '_> {
             transforms = transforms.child(self.control(node, Control::Button(Action::Transform(transform)), true));
         }
         body.child(ratios).child(transforms)
-            .child(self.text("사진 위를 드래그하거나 모서리를 움직여 자를 영역을 지정하세요."))
+            .child(self.text("드래그해 영역을 지정하세요. 모서리는 크기를, 각 변은 너비나 높이만 조절합니다."))
             .child(self.numbers(true)).child(self.control(self.action("재설정", Some("RotateCcw")).w_full(),
                 Control::Button(Action::Full), true))
     }

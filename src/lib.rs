@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 pub mod book_file;
 pub mod preview_bytes;
+pub mod thumbnail;
 #[path = "audio/decoder.rs"]
 pub mod audiobook;
 #[path = "narration/neural/mod.rs"]
