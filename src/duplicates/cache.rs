@@ -143,9 +143,14 @@ impl Desk {
     pub(crate) fn clear_matches(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.menu!=Menu::ClearDuplicates {return;}
         let Some(link)=self.cache_target() else {return;};
+        let clear = move || link.write(|db|Ok(db.execute("DELETE FROM dup_cache",[])?));
+        if self.prefs.confirming_library_cache() {
+            self.clear_preference_matches(clear, w, cx);
+            return;
+        }
         self.run_job("중복 검사 결과 비우기",w,cx,move|progress|{
             ensure!(progress.finish(),"작업을 중단했습니다.");
-            link.write(|db|Ok(db.execute("DELETE FROM dup_cache",[])?))
+            clear()
         },|s,count,w,cx|{
             s.stop_matching(w,cx);
             s.message(crate::interface::translated!("저장한 중복 검사 결과 {}건을 비웠습니다.",number(count)),cx);

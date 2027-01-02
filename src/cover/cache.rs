@@ -287,6 +287,14 @@ impl Desk {
     #[cfg(feature = "visual-checks")]
     pub(crate) fn checking_cover_stamps(&self) -> bool { self.cover_cache.checking }
 
+    pub(crate) fn refresh_book_covers(&mut self, books: &[usize], w: &mut Window, cx: &mut Context<Self>) {
+        for id in books {
+            // Keep the stamp so replacement at the same path can invalidate a stale thumbnail.
+            if let Some(Some(image)) = self.pictures.remove(id) { cx.drop_image(image, Some(w)); }
+        }
+        cx.notify();
+    }
+
     pub fn recheck_covers(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.pending || !w.is_window_active() || self.menu!=Menu::None {return;}
         self.check_cover_stamps(None,w,cx);

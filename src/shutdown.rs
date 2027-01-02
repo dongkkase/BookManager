@@ -19,6 +19,9 @@ enum Stage {
 #[derive(Default)]
 pub(crate) struct Exit {
     stage:Stage,
+    restart: bool,
+    #[cfg(feature="visual-checks")]
+    pub(crate) restart_requests: usize,
     serial:u64,
     previous:Option<FocusHandle>,
     #[cfg(feature="visual-checks")]
@@ -31,6 +34,8 @@ pub(crate) struct Exit {
 enum Status { Stale,Wait,Expired,Ready }
 
 impl Exit {
+    pub(crate) fn cancel_restart(&mut self) { self.restart = false; }
+
     pub(crate) fn active(&self)->bool {self.stage!=Stage::Idle}
 
     pub(crate) fn draining(&self)->bool {matches!(self.stage,Stage::Waiting(_)|Stage::Stopping)}
@@ -78,6 +83,12 @@ impl Desk {
             || self.service_writing() || narration::manage::working(cx) || self.pending && !self.startup_failed()
     }
 
+    pub(crate) fn request_restart(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.exit.active() { return; }
+        self.exit.restart = true;
+        self.request_exit(w, cx);
+    }
+
     pub(crate) fn request_exit(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if self.exit.active(){return;}
         self.close_update_notice(w,cx);
@@ -93,6 +104,7 @@ impl Desk {
     }
 
     fn dismiss_exit(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        self.exit.cancel_restart();
         self.disarm_update();
         self.clear_exit_prompt(w,cx);
     }
@@ -176,7 +188,28 @@ impl Desk {
         }
         narration::manage::close(cx);
         reader::close(cx);
-        w.remove_window();
+        if !std::mem::take(&mut self.exit.restart) {
+            w.remove_window();
+            return;
+        }
+        if self.automated {
+            #[cfg(feature="visual-checks")]
+            { self.exit.restart_requests += 1; }
+            self.clear_exit_prompt(w, cx);
+            return;
+        }
+        // GPUI starts the replacement after this process releases its profile.
+        // If the platform cannot launch the helper, it leaves the app running.
+        cx.restart();
+        cx.spawn_in(w, async move |view, cx| {
+            cx.background_executor().timer(Duration::from_secs(4)).await;
+            let _ = view.update_in(cx, |s, w, cx| {
+                if s.exit.stage == Stage::Stopping {
+                    s.dismiss_exit(w, cx);
+                    s.message("앱을 자동으로 다시 시작하지 못했습니다. 직접 종료한 뒤 다시 열어 주세요.", cx);
+                }
+            });
+        }).detach();
     }
 
     pub(crate) fn exit_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>){

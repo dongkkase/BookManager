@@ -66,9 +66,11 @@ impl State {
         }
     }
 
-    pub fn actions(&self)->Vec<PrefAction> {
+    pub fn actions(&self, clearing_cache: bool)->Vec<PrefAction> {
         let mut fields=vec![];
-        if let Some(action)=self.model_action() {fields.push(PrefAction::Speech(action));}
+        if let Some(action)=self.model_action() && (!clearing_cache || action!=Action::Install) {
+            fields.push(PrefAction::Speech(action));
+        }
         if let Some(draft)=&self.editor {
             for i in 0..2 {
                 fields.extend(Secret::Voice(i).actions(draft.original.present(i) || draft.staged(i).is_some()));
@@ -85,18 +87,27 @@ impl Desk {
         #[cfg(feature="visual-checks")]
         if self.automated && p.speech.model.as_ref().is_some_and(|m|m.busy) && !installer::busy() {return;}
         if p.speech.watching || (!p.speech.retrying && p.speech.model.as_ref().is_some_and(|m|!m.busy) && !installer::busy()) {return;}
-        p.speech.watching=true;
-        let revision=p.revision;
+        self.watch_speech_model(false, cx);
+    }
+
+    fn watch_speech_model(&mut self, installing: bool, cx: &mut Context<Self>) {
+        self.prefs.speech.watching=true;
+        let revision=self.prefs.revision;
         cx.spawn(async move |weak,cx|{
             loop {
                 // Checking all 17 files can touch a slow shared profile. Never
                 // stat the files on the UI thread, even for the first check.
                 let status=cx.background_spawn(async {installer::status()}).await;
                 let active=weak.update(cx,|s,cx|{
+                    // Only the initiating watcher reports completion. A later status
+                    // check (including a reopened dialog) must not replay the notice.
+                    if installing && !status.busy {
+                        s.finish_speech_install(&status, revision, cx);
+                    }
                     let p=&mut s.prefs;
-                    if !p.opened || p.revision!=revision {return false;}
+                    if !p.opened || p.revision!=revision {return installing && status.busy;}
                     p.speech.retrying=false;
-                    p.speech.watching=status.busy && p.page==5;
+                    p.speech.watching=status.busy && (installing || p.page==5);
                     if p.page==5 {
                         p.speech.set_model(status, &mut p.focus, &p.scroll);
                         cx.notify();
@@ -109,15 +120,34 @@ impl Desk {
         }).detach();
     }
 
+    fn speech_install_error(&mut self, reason: &str, revision: u64, cx: &mut Context<Self>) {
+        let message = interface::translated!("Supertonic 3 모델 설치 실패: {}", interface::tr(reason));
+        self.maintenance_notice(revision, message, cx);
+    }
+
+    fn finish_speech_install(&mut self, status: &installer::Status, revision: u64, cx: &mut Context<Self>) {
+        if status.valid && status.percent == 100 {
+            self.message(interface::tr("Supertonic 3 모델 설치가 완료되었습니다."), cx);
+        } else {
+            let reason = if status.unknown || status.message.is_empty() {
+                "모델 설치 상태를 확인할 수 없습니다."
+            } else {
+                &status.message
+            };
+            self.speech_install_error(reason, revision, cx);
+        }
+    }
+
     pub(super) fn run_install(&mut self,cx:&mut Context<Self>) {
         self.prefs.speech.confirm=None;
         if self.automated || installer::busy() {return;}
+        self.prefs.maintenance_error = None;
         if let Err(e) = installer::start(true) {
-            self.prefs.status = Some(e.to_string());
+            self.speech_install_error(&e.to_string(), self.prefs.revision, cx);
             return;
         }
         self.prefs.speech.set_model(installer::Status { busy: true, ..Default::default() }, &mut self.prefs.focus, &self.prefs.scroll);
-        self.preference_speech_tick(cx);
+        self.watch_speech_model(true, cx);
     }
 
     #[cfg(feature="visual-checks")]
@@ -137,7 +167,7 @@ impl Desk {
                 p.speech.retrying=true;
                 self.preference_speech_tick(cx);
             }
-            Action::Install if !installer::busy() && p.speech.can_install()=>{
+            Action::Install if !p.maintenance_busy() && p.speech.can_install()=>{
                 if !self.ask_preference(Question::Install,w,cx) {self.prefs.speech.confirm=Some(false);}
             }
             _ if p.saving || p.speech.editor.is_none()=>return,

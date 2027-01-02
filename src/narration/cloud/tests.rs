@@ -43,6 +43,11 @@ fn retry_only_unsupported_model_or_voice_and_preserve_the_selected_key()->Result
         let fake=Mock{calls:Default::default(),status};
         let err=service.synthesize("본문",&fake).unwrap_err().to_string();
         assert!(!err.contains("private") && !err.contains("voice-test") && !err.contains("본문"));
+        match status {
+            401 | 403 => assert_eq!(err, "OpenAI TTS API Key가 올바르지 않습니다."),
+            429 => assert_eq!(err, "OpenAI TTS 사용량 한도에 도달했습니다. 결제 또는 사용량 제한을 확인하세요."),
+            _ => (),
+        }
         assert_eq!(fake.calls.borrow().len(),1);
     }
     Ok(())

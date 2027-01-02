@@ -194,7 +194,11 @@ impl Reader {
         // After closing a speech sheet, keyboard users can still activate
         // its trigger. A pointer action on the transport returns Space to
         // playback instead of reopening that previously focused sheet.
-        if !self.voice.open || cmd == Cmd::Close
+        // Escape can close the strip from a control that stays mounted,
+        // including the toolbar toggle, an EPUB link or a page thumbnail.
+        let keep_focus = cmd == Cmd::Close && w.last_input_was_keyboard()
+            && self.controls.current(w).is_some_and(|(id, _)| !id.starts_with("tts-") && !id.starts_with("voice-"));
+        if !self.voice.open || (cmd == Cmd::Close && !keep_focus)
             || !w.last_input_was_keyboard() && matches!(cmd, Cmd::Move(_) | Cmd::Auto | Cmd::Play | Cmd::Stop) {
             w.focus(&self.focus, cx);
         }

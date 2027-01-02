@@ -44,15 +44,22 @@ fn record(db:&Connection,books:&[Output],roots:&[PathBuf],plan:&Plan,local:bool)
 impl Shared {
     pub(crate) fn publish(&self,root:&Path,batch:Batch,progress:&Progress,
         extra:impl FnOnce(&Transaction)->Result<()>)->Result<Remap> {
+        self.publish_with_access(root, batch, progress, None, extra)
+    }
+
+    pub(in crate::shared) fn publish_with_access(&self, root: &Path, batch: Batch, progress: &Progress,
+        edit: Option<ReaderEdit>, extra: impl FnOnce(&Transaction) -> Result<()>) -> Result<Remap> {
         ensure!(!progress.stopped(),"작업 중단");
+        // Cover conversion creates a new CBZ and never remaps an existing book.
+        let plan=batch.plan();
+        ensure!(edit.is_none() || (plan.rows.is_empty() && batch.outputs.len() == 1), "저장 경로를 다시 확인하세요.");
         let mut settings = self.settings().context("저장 전 서재 설정 확인 실패")?;
-        let mut connection = Database::open(self, root).context("저장 전 서재 DB 열기 실패")?;
+        let mut connection = Database::with_access(Some(self), root, edit).context("저장 전 서재 DB 열기 실패")?;
         for draft in ["deletions.pending.json","changes.pending.json"] {
             let pending = root.join(draft);
             ensure!(!pending.try_exists()?, "완료되지 않은 경로 작업을 먼저 확인하세요.\n{}", pending.display());
         }
         batch.check(&[root,&self.0.source,&self.0.backup])?;
-        let plan=batch.plan();
         let mut map=Remap::build(&plan.rows);
         let registered=roots(&settings.value)?;
         let tx = connection.db.transaction_with_behavior(TransactionBehavior::Immediate)

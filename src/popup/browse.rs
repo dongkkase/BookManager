@@ -196,8 +196,9 @@ impl Desk {
             add(4, "Files", self.lib.local && !scanning, enabled, Self::auto_matches);
             add(5, "ScanSearch", !busy && !self.lib.detecting_gaps, false, Self::check_missing_volumes);
             let files = !b.selection.indices.is_empty() && b.selection.indices.iter()
-                .all(|&i| matches!(b.entries.get(i), Some(Entry::Book(id)) if *id < self.lib.registered().len()));
-            add(6, "FilePenLine", self.lib.local && files && !self.opening_book && !self.tracking_reader,
+                .all(|&i| matches!(b.entries.get(i), Some(Entry::Book(id))
+                    if (!b.route.reading_list() || *id < self.lib.registered().len()) && self.lib.books[*id].file.is_some()));
+            add(6, "FilePenLine", self.writable_files() && files && !self.opening_book && !self.tracking_reader,
                 false, Self::rename_selection);
         }
         body

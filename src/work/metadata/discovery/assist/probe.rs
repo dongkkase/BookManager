@@ -3,12 +3,15 @@ use super::*;
 impl Session {
     pub(in crate::work::metadata::discovery) fn assist_status(&self,titles:&Titles)->serde_json::Value {
         let a=&self.assist;
+        let viewport = self.scroll.bounds();
         serde_json::json!({
+            "viewport":[f32::from(viewport.top()), f32::from(viewport.size.height)],
             "sent":a.held.as_ref().map(|v|match v.task {Request::Identify=>"cover",Request::Translate(lang)=>lang}),
             "translated":a.translated,"cached":a.result.is_some(),
             "source":self.hit().is_some_and(|h|h.link=="https://ridibooks.com/books/123"),
             "translation":self.hit().is_some_and(|h|h.title=="Wave" && get(&h.fields,"writer")=="Pencil"),
             "error":!a.status.is_empty() && a.running.is_none(),
+            "noCandidates":a.status == interface::tr("선택할 수 있는 제목 후보가 없습니다."),
             "candidates":if titles.query.is_some() {titles.items.len()} else {0},"selected":titles.selected,
         })
     }
@@ -72,14 +75,20 @@ impl Desk {
                         assert!(pending.cancel.load(Ordering::Acquire));
                         Ok(answer)
                     }
-                    "cancel"=>{
-                        assert!(self.end_assist(w,cx));
+                    "reopen"=>{
+                        assert!(self.close_discovery(w,cx));
                         assert!(pending.cancel.load(Ordering::Acquire));
+                        assert!(self.menu == Menu::None && self.work.metadata.explorer.session.is_none());
+                        self.exercise_discovery("organize-meta-api", w, cx);
                         Ok(answer)
                     }
                     "replace"=>{
                         let v=self.work.metadata.explorer.session.as_mut().unwrap();
                         v.results.items[0].id="changed".into();
+                        Ok(answer)
+                    }
+                    "no-candidates" if pending.task == Request::Identify => {
+                        answer.candidates.clear();
                         Ok(answer)
                     }
                     "reply"=>Ok(answer),

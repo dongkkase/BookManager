@@ -71,8 +71,8 @@ impl Desk {
                     label("새로운 파일 이름을 입력하세요 (확장자 포함):", 13., 500., c.ink).mb(px(8.)).whitespace_normal(), cx))
                 .child(input)
                 .child(row().w_full().mt(px(16.)).gap(px(8.)).child(grow())
-                    .child(click(confirm(false), "archive-cancel", cx, Self::cancel_archive_name))
-                    .child(click(confirm(true), "archive-source-go", cx, Self::rename_archive)))
+                    .child(button(confirm(false), "archive-cancel", c, cx, Self::cancel_archive_name))
+                    .child(crate::style::primary_button(confirm(true), "archive-source-go", c, cx, Self::rename_archive)))
         });
         let card = col().relative().w(px(480f32.min(self.width-32.))).border_1().border_color(rgb(c.line))
             .bg(rgb(c.card)).rounded(px(14.)).shadow(shadow(0x00000066, 12., 32.)).occlude()

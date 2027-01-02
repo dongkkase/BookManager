@@ -87,7 +87,9 @@ impl Desk {
         field.focus_handle(cx).focus(w, cx);
         let Some(next) = stepped_value(&field.read(cx).content, index == 0, up) else { return; };
         field.update(cx, |field, cx| field.set_step(&next, w, cx));
-        self.goal_error = None;
+        if self.goal_error.as_deref() == Some(INVALID_GOAL) {
+            self.goal_error = None;
+        }
         cx.notify();
     }
 
@@ -139,7 +141,8 @@ impl Desk {
             .child(label("0을 입력하면 해당 목표를 사용하지 않습니다.", 12., 450., c.muted)
                 .whitespace_normal().line_height(px(leading(interface::size(12.), 1.5))).my(px(10.)));
         if let Some(error) = &self.goal_error {
-            form = form.child(label(interface::tr(error).to_owned(), 12., 460., c.danger).whitespace_normal().mb(px(10.)));
+            form = form.child(label(interface::tr(error).to_owned(), 12., 450., c.danger)
+                .line_height(px(leading(interface::size(12.), 1.5))).whitespace_normal().mb(px(10.)));
         }
         let line = leading(interface::size(12.), 1.5);
         let cancel_key = shell::BarButton::Dashboard("goal-cancel", 0);
@@ -151,8 +154,8 @@ impl Desk {
                 .shape(interface::tr("취소"), w), line));
         let t = self.bar_hover.amount(save_key);
         let save = center().h(px((line + 14.).max(header_hit()))).px(px(14.)).rounded(c.round(9.))
-            .bg(rgb(mix(c.accent, c.soft, t))).shadow(c.card_shadow())
-            .child(shaped_caption(Lettering::workspace(12., 560., mix(c.button, c.accent, t))
+            .bg(rgb(c.primary_fill(t))).shadow(c.card_shadow())
+            .child(shaped_caption(Lettering::workspace(12., 560., c.button)
                 .shape(interface::tr(if self.saving_catalog { "저장 중…" } else { "저장" }), w), line));
         let actions = row().w_full().justify_end().gap(px(8.));
         form.child(if self.saving_catalog {

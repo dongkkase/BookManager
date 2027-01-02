@@ -264,7 +264,7 @@ impl Desk {
             t.filter(cx);
             t.list(false,cx);
             t.sync(w,cx);
-            if changed {s.rescan(w,cx);s.work_sound();}
+            s.finish_tool_batch(changed, stopped, w, cx);
             s.pop(Menu::EpubLog,w,cx);
         });
     }

@@ -67,7 +67,7 @@ impl Desk {
     pub fn reveal_book(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         if self.automated {
             #[cfg(feature="visual-checks")]
-            {self.keys.reveal_requested=self.lib.lookup(&path);}
+            {self.keys.reveal_requested=self.lib.recent_file(&path);}
             return;
         }
         let file = cx.background_spawn(async move {
@@ -120,6 +120,7 @@ impl Desk {
     fn folder_dialog(&mut self, window: &Window, build: impl FnOnce(&mut Self) -> Div, cx: &Context<Self>) -> Div {
         let panel = self.controls(keyboard::Area::Options, build);
         let backdrop = div().absolute().inset_0().occlude().child(crate::style::backdrop(self.c.scrim(), 5.))
+            .on_mouse_move(cx.listener(Self::drag_in_panel))
             .on_mouse_down(MouseButton::Left, cx.listener(|s,_,w,cx| {
                 if !s.move_reviewing() { s.close_folder_dialog(w, cx); }
                 cx.stop_propagation();
@@ -131,12 +132,15 @@ impl Desk {
             layer = layer.child(center().absolute().inset_0().size_full()
                 .child(crate::style::backdrop(self.c.scrim(), 5.)).child(parent));
         }
-        layer.child(backdrop).child(self.keys.wrap_dialog(panel))
+        layer.child(backdrop).child(self.keys.wrap_dialog(panel).on_mouse_move(cx.listener(Self::drag_in_panel)))
     }
 
     pub fn popup(&mut self, window: &mut Window, cx: &Context<Self>) -> Div {
+        self.popup_layer(self.menu, window, cx)
+    }
+
+    pub(crate) fn popup_layer(&mut self, menu: Menu, window: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let menu = self.menu;
         if self.files.confirming { return div().absolute().inset_0().occlude(); }
         if self.table.confirming {
             let mut layer = center().absolute().inset_0().size_full().occlude();
@@ -281,7 +285,8 @@ impl Desk {
             s.focus.focus(w, cx);
         });
         let (close, content) = if menu.common_dialog() {
-            self.controls(keyboard::Area::Options, |s| (close(), s.options(menu, window, cx)))
+            let area = if menu == self.menu { keyboard::Area::Options } else { keyboard::Area::Parent };
+            self.controls(area, |s| (close(), s.options(menu, window, cx)))
         } else if menu.dropdown() {
             (close(), self.controls(keyboard::Area::Options, |s| s.options(menu, window, cx)))
         } else { (close(), self.options(menu, window, cx)) };
@@ -879,10 +884,10 @@ impl Desk {
                             if b.percent>0 && b.percent<100 {"이어 읽기"} else {"열기"},c),"info-read",c,cx,
                             move |s,w,cx| {s.menu=Menu::None; s.read(id,w,cx);}));
                     }
+                    actions=actions.child(button(chip("Star","평점 편집",c),"info-rate",c,cx,
+                        move |s,w,cx|s.rate_book(id,w,cx)));
                     if id<self.lib.registered().len() {
-                        actions=actions.child(button(chip("Star","평점 편집",c),"info-rate",c,cx,
-                            move |s,w,cx|s.rate_book(id,w,cx)))
-                            .child(button(chip("Pencil","도서 정보 편집",c),"info-edit",c,cx,
+                        actions=actions.child(button(chip("Pencil","도서 정보 편집",c),"info-edit",c,cx,
                                 move |s,w,cx|s.edit_book(id,w,cx)));
                     }
                 }

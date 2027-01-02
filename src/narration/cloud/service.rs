@@ -36,13 +36,17 @@ impl Client for Transport {
     }
 }
 
-fn success(status:u16)->Result<()> {
-    match status {
-        200=>Ok(()),
-        401|403=>anyhow::bail!("음성 서비스 로그인과 API 권한을 확인하세요."),
-        429=>anyhow::bail!("음성 서비스 사용 한도에 도달했습니다. 잠시 후 다시 시도하세요."),
-        400|404=>anyhow::bail!("지원되는 음성, 입력 길이와 언어를 확인하세요."),
-        _=>anyhow::bail!("음성 서비스가 응답하지 않았습니다. 잠시 후 다시 시도하세요."),
+fn success(endpoint: &str, status: u16) -> Result<()> {
+    // Never forward provider response bodies to the reader.
+    match (endpoint, status) {
+        (_, 200) => Ok(()),
+        (OPENAI_URL, 401 | 403) => anyhow::bail!("OpenAI TTS API Key가 올바르지 않습니다."),
+        (TOKEN, 400 | 401 | 403) | (GOOGLE_URL, 401 | 403) =>
+            anyhow::bail!("Google TTS 서비스 계정 인증에 실패했습니다. 서비스 계정 JSON과 Cloud Text-to-Speech 권한을 확인하세요."),
+        (OPENAI_URL, 429) => anyhow::bail!("OpenAI TTS 사용량 한도에 도달했습니다. 결제 또는 사용량 제한을 확인하세요."),
+        (GOOGLE_URL | TOKEN, 429) => anyhow::bail!("Google TTS 사용량 한도에 도달했습니다. 결제 또는 사용량 제한을 확인하세요."),
+        (_, 400 | 404) => anyhow::bail!("지원되는 음성, 입력 길이와 언어를 확인하세요."),
+        _ => anyhow::bail!("음성 서비스가 응답하지 않았습니다. 잠시 후 다시 시도하세요."),
     }
 }
 
@@ -84,7 +88,7 @@ impl Service {
                 (status,data)=send(&body)?;
             }
         }
-        success(status)?;
+        success(OPENAI_URL, status)?;
         ensure!(!data.is_empty() && data.len()<=super::MAX_MP3,"오디오를 받지 못했습니다.");
         Ok(data)
     }
@@ -96,7 +100,7 @@ impl Service {
         ensure!(text.len()<=5000,"낭독할 문장이 너무 깁니다.");
         if self.refresh.is_none_or(|at|Instant::now()>=at) {
             let (status,body)=client.post(TOKEN,None,google.form()?.as_bytes())?;
-            success(status)?;
+            success(TOKEN, status)?;
             let val=serde_json::from_slice::<Value>(&body).context("Google 인증 응답이 올바르지 않습니다.")?;
             self.token=val["access_token"].as_str().filter(|s|!s.is_empty()).context("Google 인증 토큰을 확인하세요.")?.into();
             self.refresh=Some(Instant::now()+Duration::from_secs(val["expires_in"].as_u64().unwrap_or(3600).min(3600).saturating_sub(60)));
@@ -104,11 +108,25 @@ impl Service {
         let payload=json!({"input":{"text":text},"voice":{"languageCode":self.voice},
             "audioConfig":{"audioEncoding":"MP3","speakingRate":1}});
         let (status,data)=client.post(GOOGLE_URL,Some(&self.token),&serde_json::to_vec(&payload)?)?;
-        success(status)?;
+        success(GOOGLE_URL, status)?;
         let raw=serde_json::from_slice::<Value>(&data).context("Google 음성 응답을 확인하세요.")?;
         let data=STANDARD.decode(raw["audioContent"].as_str().context("Google 오디오가 없습니다.")?)
             .context("Google 오디오가 올바르지 않습니다.")?;
         ensure!(!data.is_empty() && data.len()<=super::MAX_MP3,"Google 오디오 크기를 확인하세요.");
         Ok(data)
     }
+}
+
+#[test]
+fn google_speech_distinguishes_token_errors_from_invalid_voice_and_quota() {
+    let error = |endpoint, status| success(endpoint, status).unwrap_err().to_string();
+    let auth = error(TOKEN, 400);
+    assert!(auth.starts_with("Google TTS 서비스 계정 인증에 실패했습니다."));
+    for endpoint in [TOKEN, GOOGLE_URL] {
+        for status in [401, 403] {
+            assert_eq!(error(endpoint, status), auth);
+        }
+        assert!(error(endpoint, 429).starts_with("Google TTS 사용량 한도에 도달했습니다."));
+    }
+    assert_eq!(error(GOOGLE_URL, 400), "지원되는 음성, 입력 길이와 언어를 확인하세요.");
 }

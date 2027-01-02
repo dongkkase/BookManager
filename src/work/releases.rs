@@ -137,9 +137,13 @@ impl Desk {
     }
 
     pub(crate) fn release_tick(&mut self,w:&mut Window,cx:&mut Context<Self>){
-        if self.work.releases.approval.pending.is_some() && !self.work.releases.approval.waiting && !self.exit.active()
+        if !self.exit.active()
             && self.menu!=Menu::TxtConfirm && !self.work.tools.waiting_for_quit(self.menu) {
-            self.disarm_update();
+            // Cancelling either editor's leave prompt also cancels the exit intent.
+            self.exit.cancel_restart();
+            if self.work.releases.approval.pending.is_some() && !self.work.releases.approval.waiting {
+                self.disarm_update();
+            }
         }
         let tab=self.work.tab==Tab::Releases && self.work.guide.page==guide::Page::News;
         let visible=tab && self.menu==Menu::None && !self.transfer_locked();

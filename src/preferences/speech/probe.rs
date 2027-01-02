@@ -10,6 +10,9 @@ impl Desk {
             "count":p.actions().len(),
             "confirm":state.confirm,
             "busy":state.model.as_ref().is_some_and(|m|m.busy),
+            "completionNotice":self.status.as_deref()==Some(interface::tr("Supertonic 3 모델 설치가 완료되었습니다.")),
+            "installError":p.maintenance_error.as_ref().is_some_and(|message|
+                *message==interface::translated!("Supertonic 3 모델 설치 실패: {}", "local model test")),
             "valid":state.model.as_ref().is_some_and(|m|m.valid),
             "unknown":state.model.as_ref().is_some_and(|m|m.unknown),
             "corrupt":state.model.as_ref().is_some_and(|m|m.corrupt),
@@ -50,15 +53,21 @@ impl Desk {
                 return;
             }
             "undo-json"=>PrefAction::Erase(Secret::Voice(1)),
-            "unknown"|"missing"|"corrupt"|"ready"|"progress"=>{
-                let state=&mut self.prefs.speech;
+            "unknown"|"missing"|"corrupt"|"ready"|"progress"|"failed"=>{
+                let state=&self.prefs.speech;
                 assert!(!state.watching && state.confirm.is_none());
-                state.set_model(installer::Status {
+                let status=installer::Status {
                     unknown:op=="unknown",corrupt:op=="corrupt",valid:op=="ready",busy:op=="progress",
                     directory:(op=="ready").then(||PathBuf::from("models/supertonic-3")),
-                    percent:if op=="progress" {68}else{0},
-                    message:if op=="progress" {"모델 내려받기".into()}else{String::new()},
-                }, &mut self.prefs.focus, &self.prefs.scroll);
+                    percent:match op {"progress"=>68,"ready"=>100,_=>0},
+                    message:match op {"progress"=>"모델 내려받기","failed"=>"local model test",_=>""}.into(),
+                };
+                if status.busy {
+                    self.prefs.maintenance_error=None;
+                } else if matches!(op,"ready"|"failed") && state.model.as_ref().is_some_and(|m|m.busy) {
+                    self.finish_speech_install(&status, self.prefs.revision, cx);
+                }
+                self.prefs.speech.set_model(status, &mut self.prefs.focus, &self.prefs.scroll);
                 cx.notify();
                 return;
             }

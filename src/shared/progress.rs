@@ -6,6 +6,17 @@ use uuid::Uuid;
 mod pending;
 pub(crate) use pending::ProgressChanged;
 
+#[derive(Debug)]
+pub(crate) struct GoalChanged;
+
+impl std::fmt::Display for GoalChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("다른 창에서 월간 목표를 변경했습니다. F5로 다시 확인하세요.")
+    }
+}
+
+impl std::error::Error for GoalChanged {}
+
 // The legacy list shows 50 rows, but its clear command affects *all* rows,
 // including books outside the current roots. Confirm the complete count and
 // check the exact revisions again before soft-deleting any of them.
@@ -313,28 +324,36 @@ impl Shared {
     pub fn update_reading(&self, paths: &[PathBuf], action: Update) -> Result<()> {
         ensure!(action != Update::Forget, "목록에서 제거할 도서를 한 권 선택하세요.");
         ensure!(!paths.is_empty() && paths.len() <= 10_000, "한 번에 1만 권까지 선택할 수 있습니다.");
+        let roots = self.registrations()?.into_iter().map(|r| snapshot::key(&r.path)).collect::<Vec<_>>();
         self.write(|tx| {
             let mut lookup = tx.prepare_cached("SELECT coalesce(nullif(r.page_count,0),f.page_count,0),
                 coalesce(nullif(r.duration_seconds,0), f.duration_seconds,0)
                 FROM files f LEFT JOIN reading_states r ON f.path=r.file_path WHERE f.path=?1")?;
             for path in paths {
-                let indexed = file_key(tx,path)?;
-                let key = if let Some(k) = indexed { k } else {
-                    let old = state_path(tx,path)?.context("서재에서 도서 경로가 변경됐습니다.")?;
-                    let previous = tx.query_row("SELECT page_count,duration_seconds,format FROM reading_states
-                        WHERE file_path=? AND deleted_at=''",[&old],|r| Ok((json!({
-                        "pageCount":r.get::<_,i64>(0)?, "durationSeconds":r.get::<_,f64>(1)?
-                    }),r.get::<_,String>(2)?)))?;
-                    store(tx,&old,&previous.1,&previous.0,Some(action),false)?;
-                    continue;
-                };
+                let normalized = snapshot::key(path);
+                let retain = !roots.iter().any(|root| normalized.starts_with(root));
                 let kind = if crate::audio::supports(path) { "audio" }
                     else { crate::reader::kind(path).context("지원하지 않는 형식입니다.")? };
-                let state = lookup.query_row([&key], |row| Ok(json!({
-                    "pageCount":row.get::<_,i64>(0).unwrap_or_default(),
-                    "durationSeconds":row.get::<_,f64>(1).unwrap_or_default()
-                })))?;
-                store(tx, &key, kind, &state, Some(action),false)?;
+                let (name, state) = if let Some(name) = file_key(tx, path)? {
+                    let state = lookup.query_row([&name], |row| Ok(json!({
+                        "pageCount":row.get::<_,i64>(0).unwrap_or_default(),
+                        "durationSeconds":row.get::<_,f64>(1).unwrap_or_default()
+                    })))?;
+                    (name, state)
+                } else {
+                    // Directly browsed books can have neither metadata nor a
+                    // previous reading state. Record the action without indexing.
+                    let name = state_path(tx, path)?.unwrap_or(key(path)?);
+                    let state = tx.query_row("SELECT page_count,duration_seconds FROM reading_states
+                        WHERE file_path=? AND deleted_at=''", [&name], |r| Ok(json!({
+                            "pageCount":r.get::<_,i64>(0)?, "durationSeconds":r.get::<_,f64>(1)?
+                        }))).optional()?;
+                    if state.is_none() {
+                        ensure!(path.is_absolute() && identity(path)?.is_some(), "서재에서 도서 경로가 변경됐습니다.");
+                    }
+                    (name, state.unwrap_or_default())
+                };
+                store(tx, &name, kind, &state, Some(action), retain)?;
             }
             Ok(())
         })
@@ -346,7 +365,7 @@ impl Shared {
         self.write(|tx| {
             let current = tx.query_row("SELECT books,minutes FROM reading_monthly_goals WHERE month=?1",
                 [month], |row| Ok([row.get(0)?, row.get(1)?])).optional()?;
-            ensure!(current == expected, "다른 창에서 월간 목표를 변경했습니다. F5로 다시 확인하세요.");
+            ensure!(current == expected, GoalChanged);
             tx.execute("INSERT INTO reading_monthly_goals(month,books,minutes) VALUES(?1,?2,?3)
                 ON CONFLICT(month) DO UPDATE SET books=excluded.books, minutes=excluded.minutes",
                 params![month, goal[0], goal[1]])?;

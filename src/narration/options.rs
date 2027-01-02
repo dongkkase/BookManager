@@ -16,12 +16,6 @@ pub(crate) const STORE:&str="bookmanager-viewer-tts-settings";
 #[serde(rename_all="lowercase")]
 pub(crate) enum Engine { System, Supertonic, Openai, Google }
 
-impl Engine {
-    pub fn title(self)->&'static str {
-        match self {Self::System=>"시스템",Self::Supertonic=>"Supertonic",Self::Openai=>"OpenAI",Self::Google=>"Google"}
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct Voice {
     pub id:String,

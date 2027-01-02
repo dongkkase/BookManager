@@ -172,6 +172,7 @@ impl Desk {
         let t=&mut self.work.tools.tags;
         t.invalidate();
         let changed=summary.saved>0;
+        let cancelled = summary.cancelled;
         if let Some((offset, _)) = save_offset {
             t.body.set_offset(offset);
             t.result = Some(summary);
@@ -181,7 +182,7 @@ impl Desk {
             }
             self.cbz_pending(w, cx);
         }
-        if changed {self.rescan(w,cx);self.work_sound();}
+        self.finish_tool_batch(changed, cancelled, w, cx);
         if self.menu == Menu::None && let Some(index) = crate::work::ORDER.iter().position(|tab| *tab == self.work.tab) {
             self.focus_header_tab(index, w, cx);
         }

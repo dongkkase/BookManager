@@ -84,7 +84,10 @@ pub(crate) struct Panel {
     ready:bool,
     confirm_reset:Option<bool>,
     question:Option<Question>,
+    restart_due: bool,
+    restart_choice: Option<bool>,
     pub(crate) clearing_search_cache: bool,
+    clearing_duplicate_cache: bool,
     maintenance_error: Option<String>,
     choosing_viewer:bool,
     viewer_fields:Option<[Entity<TextInput>;launch::viewer::TYPES.len()]>,
@@ -125,12 +128,16 @@ pub(crate) struct Panel {
 }
 
 impl Panel {
+    fn maintenance_busy(&self) -> bool {
+        self.clearing_duplicate_cache || self.clearing_search_cache || crate::narration::installer::busy()
+    }
+
     fn dirty(&self)->bool {
         self.draft!=self.saved || self.folders.as_ref().is_some_and(library::State::dirty)
             || self.search.as_ref().is_some_and(services::State::dirty) || self.speech.dirty()
     }
     fn interactive(&self)->bool {
-        self.ready && self.question.is_none() && !self.saving && self.media.busy.is_none() && !self.choosing_viewer && !self.loading
+        self.ready && self.question.is_none() && self.restart_choice.is_none() && !self.saving && self.media.busy.is_none() && !self.choosing_viewer && !self.loading
             && !self.search.as_ref().is_some_and(services::State::active) && self.speech.confirm.is_none() && !self.speech.choosing
             && !self.associations.busy() && !self.folders.as_ref().is_some_and(library::State::busy)
     }
@@ -196,13 +203,14 @@ impl Panel {
             }
             2 if self.folders.is_some()=>{
                 use library::Action::*;
+                if self.maintenance_busy() {return vec![Folder(Add), Folder(Browse)];}
                 [Add,Browse,Refresh,Clear].into_iter().map(Folder).collect()
             }
             2=>vec![Library],
             3=>self.viewer_actions().chain(self.associations.actions().map(Association)).collect(),
-            4 if self.section == 5 && self.clearing_search_cache => Vec::new(),
+            4 if self.section == 5 && self.maintenance_busy() => Vec::new(),
             4=>self.search.as_ref().map(|s|s.actions(self.section)).unwrap_or_default(),
-            5=>self.speech.actions(),
+            5=>self.speech.actions(self.clearing_search_cache || self.clearing_duplicate_cache),
             6 if self.author_lookup_available=>vec![Errors,Usage,AuthorLookup],
             6=>vec![Errors,Usage],
             _=>(0..notices::all().len()).map(Notice).collect(),
@@ -286,6 +294,15 @@ impl Desk {
     pub(crate) fn pass_skipped(&self)->bool {self.prefs.saved.pass_skip_meta}
     pub(crate) fn preference_writing(&self)->bool {self.prefs.saving}
 
+    pub(crate) fn maintenance_notice(&mut self, revision: u64, message: String, cx: &mut Context<Self>) {
+        if self.prefs.opened && self.prefs.revision == revision {
+            self.prefs.maintenance_error = Some(message);
+            cx.notify();
+        } else {
+            self.message(message, cx);
+        }
+    }
+
     #[cfg(feature="visual-checks")]
     pub(crate) fn preference_layout_pending(&self)->bool {
         self.prefs.opened && self.prefs.search.as_ref().is_some_and(|state|state.reveal.is_some())
@@ -295,7 +312,7 @@ impl Desk {
         let p = &self.prefs;
         // The panel requests the first model check during render. A probe can
         // run one frame earlier, before the background worker is registered.
-        p.saving || p.opened && (p.media.busy.is_some() || p.loading || p.associations.busy() || p.ready && p.page == 5 && p.speech.checking())
+        p.saving || p.clearing_duplicate_cache || p.opened && (p.restart_due || p.media.busy.is_some() || p.loading || p.associations.busy() || p.ready && p.page == 5 && p.speech.checking())
     }
 
     pub(crate) fn restore_preferences(&mut self, cx: &mut Context<Self>){
@@ -362,6 +379,7 @@ impl Desk {
         let revision=self.prefs.revision.wrapping_add(1);
         let next=Panel{opened:true,revision,previous_focus:w.focused(cx),focus:Focus::Dialog,
             clearing_search_cache: self.prefs.clearing_search_cache,
+            clearing_duplicate_cache: self.prefs.clearing_duplicate_cache,
             keyboard_nav:w.last_input_was_keyboard(),saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
             author_lookup_available:self.can_automate_authors(),data:self.prefs.data.clone(),
             session_media:self.prefs.session_media.clone(),last_chime:self.prefs.last_chime.clone(),..Default::default()};
@@ -476,6 +494,15 @@ impl Desk {
         }
         if self.prefs.waiting_archive && self.menu==Menu::Preferences && !self.archive_preferences_pending() {
             self.read_preferences(cx);
+        }
+        if self.prefs.restart_due && self.menu == Menu::Preferences && !self.prefs.returning && self.prefs.interactive() {
+            self.prefs.restart_due = false;
+            if !self.prefs.dirty() && !self.exit.active() {
+                self.focus.focus(w,cx);
+                if !self.ask_preference(Question::Restart, w, cx) {
+                    self.prefs.restart_choice = Some(false);
+                }
+            }
         }
         if self.prefs.returning {
             if self.menu==Menu::None && !self.pending && !self.saving_catalog && !self.work_busy() {
@@ -597,7 +624,7 @@ impl Desk {
                         if scan.is_empty() {s.replace_catalog(Vec::new(),true,w,cx);}
                         else {
                             s.return_folder(w,cx);
-                            s.refresh_registered_folders(scan,w,cx);
+                            s.refresh_registered_folders(scan,None,w,cx);
                         }
                     }
                 });
@@ -618,6 +645,8 @@ impl Desk {
             Ok(saved)=>{
                 telemetry::saved(&saved);
                 let restart=startup::graphics::restart(saved.hardware_acceleration);
+                p.restart_due = p_was_open && submitted.hardware_acceleration != p.saved.hardware_acceleration
+                    && submitted.hardware_acceleration == saved.hardware_acceleration;
                 let reset=submitted.requires_reset(&p.saved) && saved.requires_reset(&p.saved);
                 p.draft=Values::reconcile(&saved,&submitted,&p.draft).unwrap_or_else(|_|p.draft.clone());
                 let root = p.media_root().to_owned();

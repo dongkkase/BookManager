@@ -57,37 +57,24 @@ impl Movement {
 
 pub(super) struct Tile {
     pub item: Card,
-    pub texture: Option<art::Picture>,
-    pub pending: bool,
-    placeholder: bool,
     motion: Movement,
 }
 
 impl Tile {
     fn new(item: Card, x: f32, now: Instant) -> Self {
-        let (texture, pending) = match &item.image {
-            Some(Thumbnail::Encoded(_)) => (None, true),
-            Some(Thumbnail::Ready(pic)) => (Some(pic.clone()), false),
-            None => (None, false),
-        };
-        Self { item, texture, pending, placeholder: !pending, motion: Movement::new(x, now) }
+        debug_assert!(!matches!(item.image, Some(Thumbnail::Encoded(_))));
+        Self { item, motion: Movement::new(x, now) }
     }
 
-    pub(super) fn visible(&self) -> bool {
-        !self.pending || self.placeholder || self.texture.is_some()
-    }
-
-    pub(super) fn decoded(&mut self, picture: Option<art::Picture>) -> Option<art::Picture> {
-        // Count the entrance from the first drawable frame, not from the
-        // start of an asynchronous decode. A visible placeholder stays put.
-        if !self.visible() { self.motion.entered = Instant::now(); }
-        self.pending = false;
-        self.placeholder = false;
-        picture.and_then(|image| self.texture.replace(image))
+    pub(super) fn picture(&self) -> Option<&art::Picture> {
+        match &self.item.image {
+            Some(Thumbnail::Ready(pic)) => Some(pic),
+            _ => None,
+        }
     }
 
     pub fn release(self, w: &mut Window, cx: &mut Context<Panel>) {
-        if let Some(pic) = self.texture { cx.drop_image(pic, Some(w)); }
+        if let Some(Thumbnail::Ready(pic)) = self.item.image { cx.drop_image(pic, Some(w)); }
     }
 }
 
@@ -96,9 +83,9 @@ impl Panel {
         let now = Instant::now();
         let count = cards.len();
         let mut old = std::mem::take(&mut self.cards);
-        // The leftmost card still has a visible sliver in the edge mask
-        // when the sixth arrives. Keep it until it has left the viewport.
-        if count == 5 && old.len() == 5 && old[1].item.key == cards[0].key {
+        // A replay can wrap even a two-book set. The first tile exits left
+        // while its replacement enters at the right, never through the other books.
+        if count > 1 && count == old.len() && old[1].item.key == cards[0].key {
             let mut leaving = old.remove(0);
             leaving.motion.move_to(position(0, count) - STRIDE, now);
             if let Some(previous) = self.leaving.replace(leaving) { previous.release(w, cx); }
@@ -110,10 +97,6 @@ impl Panel {
                 if tile.item.version != item.version {
                     let mut replacement = Tile::new(item, x, now);
                     replacement.motion = tile.motion;
-                    if replacement.pending {
-                        replacement.placeholder = tile.visible();
-                        replacement.texture = tile.texture.take();
-                    }
                     tile.release(w, cx);
                     tile = replacement;
                 }
@@ -130,7 +113,9 @@ impl Panel {
     pub(super) fn retire_card(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.leaving.as_ref().is_some_and(|v| !v.motion.moving(Instant::now()))
             && let Some(tile) = self.leaving.take() {
-            tile.release(w, cx);
+            if !self.cards.iter().any(|card| card.item.version == tile.item.version) {
+                tile.release(w, cx);
+            }
             cx.notify();
         }
     }
@@ -147,10 +132,14 @@ impl Panel {
         let line_height = leading(face.size, 1.25);
         let dpi = w.scale_factor();
         let snap = |n: f32| (n * dpi).round() / dpi;
-        for tile in self.leaving.iter().chain(&self.cards) {
+        for (tile, exiting) in self.leaving.iter().map(|tile| (tile, true))
+            .chain(self.cards.iter().map(|tile| (tile, false))) {
             if tile.motion.moving(now) { w.request_animation_frame(); }
-            if !tile.visible() { continue; }
-            let (center, opacity) = tile.motion.at(now);
+            let (center, mut opacity) = tile.motion.at(now);
+            if exiting {
+                let t = now.saturating_duration_since(tile.motion.start).as_secs_f32() / 0.48;
+                opacity *= 1. - style::bezier(t, [0., 0., 0.58, 1.]);
+            }
             let zoom = scale * (0.97 + 0.03 * opacity);
             let card = snap(WIDTH * zoom);
             let h = snap(HEIGHT * zoom);
@@ -160,7 +149,7 @@ impl Panel {
             let top = snap((stage_height - h) * 0.5);
             let name = intake::filename(&tile.item.key);
             let label = face.truncate(&name, px(card - 20.), w);
-            let cover = tile.texture.as_ref().or(self.placeholder.as_ref());
+            let cover = tile.picture().or(self.placeholder.as_ref());
             let frame = div().absolute().left(px(left)).top_0().w(px(card)).h_full();
             area = area.child(slide(frame, x - left, |mut frame| {
                 // Paint a single canvas per visible mask span. In particular,
@@ -169,7 +158,7 @@ impl Panel {
                     let offset = point(px(left - a), px(top));
                     let label = label.clone();
                     let image = cover.cloned();
-                    let placeholder = tile.texture.is_none();
+                    let placeholder = tile.picture().is_none();
                     let artwork = canvas(|_, _, _| (), move |bounds, _, w, cx| {
                         let rect = Bounds::new(bounds.origin + offset, size(px(card), px(h)));
                         paint(rect, image.as_ref(), placeholder, &label, line_height, w, cx);
@@ -179,6 +168,8 @@ impl Panel {
                 }
                 frame
             }));
+            // The re-entering copy owns the hint when a short set wraps.
+            if exiting { continue; }
             let caption_height = line_height + 48.;
             let hint = div().absolute().left(px(x)).top(px(top + h - caption_height))
                 .w(px(card)).h(px(caption_height)).id(("lock-caption", tile.item.version as usize));
@@ -239,24 +230,23 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn first_encoded_slide_waits_for_a_drawable_frame() {
-        let now = Instant::now();
-        let item = Card {
+    fn decoding_a_jacket_does_not_spend_its_entrance_time() {
+        let mut encoded = Vec::new();
+        image::DynamicImage::new_rgb8(4, 4).write_to(&mut std::io::Cursor::new(&mut encoded), image::ImageFormat::Png).unwrap();
+        let mut card = Card {
             version: 1,
             key: std::sync::Arc::from(std::path::Path::new("하늘.cbz")),
-            image: Some(Thumbnail::Encoded(std::sync::Arc::new(vec![1]))),
+            image: Some(Thumbnail::Encoded(std::sync::Arc::new(encoded))),
         };
-        let start = now - Duration::from_secs(1);
-        let mut tile = Tile::new(item.clone(), 0., start);
-        assert!(!tile.visible());
-        assert!(tile.decoded(Some(art::texture(image::RgbaImage::new(2, 2)))).is_none());
-        assert!(tile.visible());
-        assert!(tile.motion.entered >= now);
-        let mut placeholder = Tile::new(item, 0., start);
-        placeholder.placeholder = true;
-        assert!(placeholder.visible());
-        placeholder.decoded(None);
-        assert_eq!(placeholder.motion.entered, start);
+        let copy = card.clone();
+        assert!(decode_cards(std::slice::from_mut(&mut card)).is_empty());
+        let now = Instant::now();
+        let tile = Tile::new(card.clone(), 0., now);
+        assert!(tile.picture().is_some());
+        assert_eq!(tile.motion.at(now), (180., 0.));
+        let mut copy = copy;
+        copy.version = 2;
+        assert_eq!(decode_cards(&mut [card, copy]), [2]);
     }
 
     #[::core::prelude::v1::test]

@@ -178,11 +178,32 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
 
         await state('first');
         assert.equal((await state('replace')).edited,null);
+        db.prepare('INSERT OR REPLACE INTO dup_cache(a_path,match_data) VALUES(?,?)').run(book,'[]');
+        const cached = () => db.prepare('SELECT count(*) FROM dup_cache').pluck().get();
+        const previousCount = cached();
         assert.ok((await state('clear')).clear);
         const cancelled=await state('cancel-clear');
         assert.ok(cancelled.changed && cancelled.edited===null && !cancelled.clear);
+        assert.equal(cached(), previousCount);
+        db.exec("CREATE TRIGGER reject_clear BEFORE DELETE ON dup_cache BEGIN SELECT RAISE(ABORT, 'test cache failure'); END");
+        try {
+            await state('clear');
+            const failed = await state('confirm-clear');
+            assert.ok(failed.maintenanceError && failed.changed && !failed.clear);
+            assert.equal(cached(), previousCount);
+        } finally {
+            db.exec('DROP TRIGGER reject_clear');
+        }
+        await state('clear');
+        const cleared = await state('confirm-clear');
+        assert.ok(!cleared.maintenanceError && cleared.changed && cleared.edited === null);
+        assert.equal(cleared.cacheCleared, previousCount);
+        assert.equal(cached(), 0);
+        assert.equal(reading(), savedCount);
+        assert.deepEqual(scans(), indexed);
         const refreshed=await state('refresh');
         assert.ok(refreshed.changed && refreshed.edited===null);
+        assert.ok(refreshed.indexUpdated && !refreshed.maintenanceError);
         assert.equal(names()[0],'NAS 만화');
         await run('cancel');
 

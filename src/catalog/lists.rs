@@ -43,15 +43,32 @@ impl Picker {
         }
     }
 
-    fn summary(&self, added: usize) -> String {
-        crate::interface::translated!("신규 {}개 · 이미 등록 {}개 · 실패 {}개", added, self.entries.len() - added, 0)
-    }
-
     fn additions(&self, list: &crate::library::Collection) -> Vec<Entry> {
         let mut remaining: HashSet<_> = self.entries.iter().copied().collect();
         for &id in &list.files { remaining.remove(&Entry::Book(id)); }
         for &id in &list.folders { remaining.remove(&Entry::Folder(id)); }
         self.entries.iter().copied().filter(|e| remaining.remove(e)).collect()
+    }
+}
+
+fn membership_summary(total: usize, added: usize, failed: usize) -> String {
+    crate::interface::translated!("신규 {}개 · 이미 등록 {}개 · 실패 {}개", added, total - added - failed, failed)
+}
+
+impl ListChange {
+    // Check disk state on the worker before opening the write transaction. A missing
+    // member can still be removed, and deleting a collection must compare every path.
+    fn check_additions(&mut self, paths: &mut Vec<(std::path::PathBuf, bool)>) {
+        if !self.include || self.clear || self.name.is_some() { return; }
+        let mut entries = std::mem::take(&mut self.entries).into_iter();
+        paths.retain(|(path, folder)| {
+            let entry = entries.next().expect("one entry per resolved path");
+            let available = std::fs::symlink_metadata(path).is_ok_and(|meta| {
+                if *folder { meta.is_dir() } else { meta.is_file() }
+            });
+            if available { self.entries.push(entry); }
+            available
+        });
     }
 }
 
@@ -238,7 +255,7 @@ impl Desk {
         change.entries = self.picker.additions(list);
         if change.entries.is_empty() {
             self.form_error = None;
-            self.picker.notice = Some(self.picker.summary(0));
+            self.picker.notice = Some(membership_summary(self.picker.entries.len(), 0, 0));
             cx.notify();
             return;
         }
@@ -254,7 +271,7 @@ impl Desk {
             self.picker.notice = None;
         }
         let dialog = self.menu;
-        let paths = match change.paths(&self.lib) {
+        let mut paths = match change.paths(&self.lib) {
             Ok(paths) => paths,
             Err(e) => {
                 if picker { self.form_error = Some(e.to_string()); } else { self.message(e.to_string(), cx); }
@@ -267,17 +284,24 @@ impl Desk {
         let revision = self.lib.catalog_revision;
         let shared = self.lib.shared.clone();
         let previous = self.lib.collections.iter().find(|c| c.key == change.key).map(|c| c.name.clone());
+        let requested = paths.len();
         let task = cx.background_spawn(async move {
             let mut change = change;
-            if let Some(link) = shared {
-                change.key = link.list(crate::shared::ListEdit {
+            change.check_additions(&mut paths);
+            let added = if paths.is_empty() && requested > 0 {
+                0
+            } else if let Some(link) = shared {
+                let (key, inserted) = link.list(crate::shared::ListEdit {
                     key: &change.key, when: &change.when, name: change.name.as_deref(), expected_name: previous.as_deref(),
                     paths: &paths, include: change.include, remove: change.clear,
                 })?;
+                change.key = key;
+                inserted
             } else {
                 change.store(&profile::root(), revision, &paths)?;
-            }
-            Ok::<_, anyhow::Error>(change)
+                paths.len()
+            };
+            Ok::<_, anyhow::Error>((change, added))
         });
         cx.spawn_in(w, async move |view, cx| {
             let result = task.await;
@@ -286,13 +310,14 @@ impl Desk {
                 match result {
                     Err(e) if picker && s.menu == dialog => s.form_error = Some(e.to_string()),
                     Err(e) => s.message(crate::interface::translated!("서재 변경 저장 실패 · {}", crate::interface::tr(&e.to_string())), cx),
-                    Ok(change) => {
+                    Ok((change, added)) => {
                         let wishes = change.key == "wishlist";
                         let selected = change.key.clone();
                         let named = change.name.is_some();
                         let clear = change.clear;
-                        let added = change.entries.len();
-                        let deleted = change.install(&mut s.lib);
+                        let failed = requested - change.entries.len();
+                        let including = change.include && !clear && !named;
+                        let deleted = if failed > 0 && failed == requested { None } else { change.install(&mut s.lib) };
                         if let Some(i) = deleted { forget(&mut s.browser, i); }
                         let open = picker && s.menu == dialog;
                         if (wishes && s.browser.route == Route::Want)
@@ -312,10 +337,12 @@ impl Desk {
                                 if let Some(i) = deleted { s.picker.deleted(i); }
                                 s.picker.deleting = None;
                             } else if added < s.picker.entries.len() {
-                                s.picker.notice = Some(s.picker.summary(added));
+                                s.picker.notice = Some(membership_summary(s.picker.entries.len(), added, failed));
                             } else {
                                 s.close_collections(w, cx);
                             }
+                        } else if including && added < requested {
+                            s.message(membership_summary(requested, added, failed), cx);
                         } else { s.message(message, cx); }
                     }
                 }

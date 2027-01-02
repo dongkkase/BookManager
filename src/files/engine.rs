@@ -218,19 +218,27 @@ pub struct Plan {
     pub cleanup:Vec<PathBuf>,
     // Existing occupants renamed out of the way are part of rollback, not the user's move count.
     #[serde(skip)]
-    pub(super) preserved: Vec<usize>,
-    // Only folders explicitly picked in the library move dialog may come
-    // from outside the library. Ordinary renames never gain this scope.
+    pub(crate) preserved: Vec<usize>,
+    // Only live selections from a rename or move dialog can extend the scope.
+    // Folder merges expand to children, file selections are exact paths.
     #[serde(skip)]
     pub(crate) selected_folders: Vec<PathBuf>,
+    #[serde(skip)]
+    pub(crate) selected_paths: HashSet<PathBuf>,
 }
 
 impl Plan {
     pub fn new(rows:Vec<Change>)->Self {
-        Self { id:uuid::Uuid::new_v4().to_string(), rows, target:None, cleanup:vec![], preserved:vec![], selected_folders:vec![] }
+        Self { id:uuid::Uuid::new_v4().to_string(), rows, target:None, cleanup:vec![], preserved:vec![], selected_folders:vec![], selected_paths:HashSet::new() }
     }
 
+    #[cfg(test)]
     pub fn validate(&self,roots:&[PathBuf],protected:&[&Path],progress:&Progress)->Result<()> {
+        self.validate_selection(roots, &HashSet::new(), protected, progress)
+    }
+
+    pub(crate) fn validate_selection(&self, roots: &[PathBuf], selected: &HashSet<usize>, protected: &[&Path],
+        progress: &Progress) -> Result<()> {
         ensure!(!self.rows.is_empty() && self.rows.len()<=250_000,"변경하려는 항목 수를 확인하세요.");
         let mut sources=HashMap::new();
         let mut destinations=HashSet::new();
@@ -252,7 +260,7 @@ impl Plan {
             }
             let src=crate::snapshot::key(from);
             let dst=crate::snapshot::key(to);
-            ensure!(roots.iter().any(|r| src.starts_with(r)) && (roots.iter().any(|r|dst.starts_with(r))
+            ensure!(selected.contains(&i) || roots.iter().any(|r| src.starts_with(r)) && (roots.iter().any(|r|dst.starts_with(r))
                 || (row.version.folder && roots.contains(&src) && src.parent()==dst.parent())),
                 "현재 등록된 서재의 경로만 변경할 수 있습니다.");
             ensure!(valid(&label(to)) && src!=dst,"새 이름을 확인하세요.");

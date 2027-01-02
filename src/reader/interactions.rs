@@ -1,17 +1,24 @@
 //! EPUB actions are resolved against the visible page before edge turns.
 //! Reflow invalidates a page index, but keeps its spine and text anchor.
 use super::*;
+use crate::interface;
 
 #[derive(Default)]
 pub(super) struct State {
     history:VecDeque<Spot>,
     token:u64,
-    pub site:Option<Arc<str>>,
+    pub site: Option<Site>,
     pub photo:Option<Photo>,
     pub return_picture: Option<usize>,
     pub links: Vec<leaf::epub::ChapterLink>,
     // Logical sheet and the column revealed by focus inside its document.
     pub frame: Option<(usize, usize)>,
+}
+
+pub(super) struct Site {
+    pub url: Arc<str>,
+    pub native: bool,
+    origin: Option<usize>,
 }
 
 struct Spot {
@@ -67,11 +74,38 @@ impl State {
 pub(super) enum Cmd {Close,Open,Zoom(i32),Back,Forget}
 
 impl Reader {
+    pub(super) fn site_needs_focus(&self, w: &Window) -> bool {
+        self.interaction.site.as_ref().is_some_and(|s| !s.native)
+            && !matches!(self.controls.current(w), Some(("site-open" | "site-cancel", _)))
+    }
+
+    fn ask_site(&mut self, url: Arc<str>, origin: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        self.drag = None;
+        let reply = if self.automated { None } else {
+            crate::popup::question(w, interface::tr("외부 링크 열기"),
+                interface::tr("브라우저에서 외부 링크를 열까요?"), Some(&url), ["취소", "열기"], cx)
+        };
+        self.interaction.site = Some(Site { url: url.clone(), origin, native: reply.is_some() });
+        if let Some(reply) = reply {
+            cx.spawn_in(w, async move |reader, cx| {
+                let accepted = reply.await;
+                let _ = reader.update_in(cx, |r, w, cx| {
+                    if r.interaction.site.as_ref().is_some_and(|s| s.native && Arc::ptr_eq(&s.url, &url)) {
+                        r.interaction_cmd(if accepted { Cmd::Open } else { Cmd::Close }, w, cx);
+                    }
+                });
+            }).detach();
+        }
+        cx.notify();
+    }
+
     pub(super) fn interaction_cmd(&mut self,cmd:Cmd,w:&mut Window,cx:&mut Context<Self>) {
+        let mut site_origin = None;
         match cmd {
             Cmd::Close|Cmd::Open=>{
-                if let Some(url)=self.interaction.site.take() && matches!(cmd,Cmd::Open) && !self.automated {
-                    cx.open_url(&url);
+                if let Some(site) = self.interaction.site.take() {
+                    site_origin = site.origin;
+                    if matches!(cmd, Cmd::Open) && !self.automated { cx.open_url(&site.url); }
                 }
                 if let Some(photo)=self.interaction.photo.take() && let Some(pic)=photo.picture {
                     cx.drop_image(pic,Some(w));
@@ -103,7 +137,9 @@ impl Reader {
             }
         } else {
             w.focus(&self.focus, cx);
-            if matches!(cmd, Cmd::Close) && let Some(index) = self.interaction.return_picture.take() {
+            if let Some(index) = site_origin {
+                self.controls.focus_index("epub-site", index, w, cx);
+            } else if matches!(cmd, Cmd::Close) && let Some(index) = self.interaction.return_picture.take() {
                 self.controls.focus_index("epub-illustration", index, w, cx);
             }
         }
@@ -157,10 +193,11 @@ impl Reader {
                 self.follow_link(*target, w, cx);
                 return true;
             }
-            if let Some((_,site))=text.sites.iter().find(|(r,_)|r.contains(u,v)) {
-                self.drag=None;
-                self.interaction.site=Some(site.clone());
-                cx.notify();
+            if let Some((slot, (_, site))) = text.sites.iter().enumerate().find(|(_, (r, _))| r.contains(u, v)) {
+                // body_targets registers internal links before external links.
+                let slot = text.links.len() + slot;
+                let origin = (slot < 512).then_some(place.index * 512 + slot);
+                self.ask_site(site.clone(), origin, w, cx);
                 return true;
             }
             if let Some((slot, &(_, asset))) = text.illustrations.iter().enumerate().rev().find(|(_, (r, _))| r.contains(u, v)) {

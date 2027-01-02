@@ -131,12 +131,17 @@ export async function checkProcessing({source,folder,config,step,root}) {
         assert.ok(!applied.rendering.unsaved);
         assert.equal(applied.rendering.cpu,initial.rendering.cpu);
         assert.notEqual(applied.rendering.restart,initial.rendering.restart);
+        assert.equal(applied.restartChoice, false);
+        assert.equal((await pref('press-escape')).restartChoice, null);
         await pref('accel');
         const undone=await pref('apply');
         assert.deepEqual(undone.rendering,initial.rendering);
+        assert.equal(undone.restartChoice, false);
+        assert.equal((await pref('press-enter')).restartChoice, null);
         assert.equal(config().hardware_acceleration,true);
         await pref('accel');
         assert.deepEqual((await pref('apply')).rendering,applied.rendering);
+        assert.equal((await pref('press-escape')).restartChoice, null);
         assert.ok(!applied.error && !applied.dirty && !applied.accel && applied.reset===null);
         assert.equal(config().hardware_acceleration,false);
         assert.deepEqual(applied.counts,[1,3,4]);

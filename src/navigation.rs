@@ -21,6 +21,7 @@ pub struct Navigation {
     places: VecDeque<(Location, Visit)>,
     origin: Option<(Location, PathBuf)>,
     pub(crate) reveal_child: Option<(usize, usize)>,
+    pub(crate) restore_disk: Option<(usize, Option<usize>)>,
     pub cursor: Option<usize>,
     pub checking: u64,
     pub outside: Option<(PathBuf, SharedString)>,
@@ -189,6 +190,7 @@ pub struct Trail {
     here: Option<Location>,
     back: Vec<Location>,
     forward: Vec<Location>,
+    pub(crate) disk: Vec<PathBuf>,
     expanded: Vec<PathBuf>,
 }
 
@@ -196,6 +198,11 @@ impl Trail {
     pub fn capture(b: &Browser, lib: &Library) -> Self {
         let ids = |items: &[Route]| items.iter().filter_map(|&r| Location::capture(r, lib)).collect();
         Self { here: Location::capture(b.route, lib), back: ids(&b.back), forward: ids(&b.forward),
+            disk: std::iter::once(&b.route).chain(&b.back).chain(&b.forward).filter_map(|route| {
+                let Route::Folder(id) = *route else { return None; };
+                let folder = lib.folders.get(id)?;
+                folder.transient.then(|| folder.path.clone())
+            }).collect(),
             expanded: b.expanded.iter().filter_map(|&id| Some(lib.folders.get(id)?.path.clone())).collect() }
     }
 
@@ -206,7 +213,7 @@ impl Trail {
             paths.update(p);
         };
         for place in self.here.iter_mut().chain(&mut self.back).chain(&mut self.forward) {location(place);}
-        for path in &mut self.expanded {paths.update(path);}
+        for path in self.expanded.iter_mut().chain(&mut self.disk) {paths.update(path);}
         for (loc,visit) in &mut nav.places {
             location(loc);
             origin(&mut visit.origin);
@@ -367,6 +374,23 @@ impl Desk {
             self.navigation.reveal_child = Some((folder, child));
             self.reveal_previous_folder(folder);
         }
+    }
+
+    // A freshly reloaded catalog can be missing rows until the disk visit finishes.
+    // A selection the user already made during the scan takes precedence.
+    pub(crate) fn finish_folder_listing(&mut self, folder: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some((id, fallback)) = self.navigation.restore_disk && id == folder {
+            self.navigation.restore_disk = None;
+            if self.browser.route == Route::Folder(id) && self.browser.selection.active.is_none() {
+                self.restore_search_selection();
+                if self.browser.selection.active.is_none() && let Some(row) = fallback
+                    && let Some(last) = self.browser.entries.len().checked_sub(1) {
+                    self.choose(row.min(last), false, false, w, cx);
+                    self.reveal(row.min(last), ScrollStrategy::Nearest);
+                }
+            }
+        }
+        self.reveal_previous_folder(folder);
     }
 
     pub(crate) fn reveal_previous_folder(&mut self, folder: usize) {

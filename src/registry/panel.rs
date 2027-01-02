@@ -43,8 +43,13 @@ impl Desk {
         for (index, name) in BUTTONS.into_iter().enumerate().skip(1) {
             let item = outline(c).h(px(36.)).when(index == 1, |n| n.bg(rgb(c.accent)).border_color(rgb(c.accent)))
                 .child(label(name, 12., 600., if index == 1 { c.button } else { c.ink }));
-            actions = actions.child(click(item, ("choose-index", index), cx,
-                move |s, w, cx| s.scan_root(id, metadata, index == 2, w, cx)).hover(|n| n.opacity(0.86)));
+            let scan = move |s: &mut Desk, w: &mut Window, cx: &mut Context<Desk>| s.scan_root(id, metadata, index == 2, w, cx);
+            let key = ("choose-index", index);
+            actions = actions.child(if index == 1 {
+                crate::style::primary_button(item, key, c, cx, scan)
+            } else {
+                button(item, key, c, cx, scan)
+            });
         }
         let cancel = button(outline(c).h(px(36.)).child(label(BUTTONS[0], 12., 600., c.ink)),
             "cancel-scan", c, cx, |s, w, cx| {

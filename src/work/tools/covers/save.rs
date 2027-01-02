@@ -116,7 +116,7 @@ impl Desk {
         };
         if !self.work_output_allowed(requests.iter().map(|(_,v)|&v.path),cx) {return;}
         let root=profile::root();
-        self.run_job("표지를 저장하고 있습니다",w,cx,move |p|Ok(run(&link,&root,requests,&p)),|s,(report,done),w,cx|{
+        self.run_job(FileJob::SaveCovers(requests.len()),w,cx,move |p|Ok(run(&link,&root,requests,&p)),|s,(report,done),w,cx|{
             let q=&mut s.work.queues[SLOT];
             let editor=&mut s.work.tools.covers;
             for (i,mut file) in done {
@@ -133,9 +133,8 @@ impl Desk {
             if report.saved>0 {
                 q.revision+=1;
                 editor.release(w,cx);
-                s.rescan(w,cx);
-                s.work_sound();
             }
+            s.finish_tool_batch(report.saved > 0, report.skipped > 0, w, cx);
             s.work.tools.covers.report=Some(report);
             s.pop(Menu::ArtDone,w,cx);
         });

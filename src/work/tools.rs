@@ -112,6 +112,13 @@ impl Bench {
 }
 
 impl Desk {
+    fn finish_tool_batch(&mut self, changed: bool, cancelled: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if !changed { return; }
+        // A stopped batch still needs to refresh the files already written.
+        self.rescan(w, cx);
+        if !cancelled { self.work_sound(); }
+    }
+
     pub(super) fn tools_screen(&mut self,w:&Window,cx:&Context<Self>)->Div {
         match self.work.tools.current {
             Tool::Home => self.tool_catalog(w, cx),
@@ -183,7 +190,7 @@ impl Desk {
             return col().gap(px(20.)).p(px(10.))
                 .child(label(COVER_ADD_MESSAGE, 13., 450., c.ink).whitespace_normal().line_height(px(interface::size(20.))))
                 .child(row().justify_end().gap(px(8.)).flex_wrap()
-                    .child(button(action(append, c.button).bg(rgb(c.accent)).border_color(rgb(c.accent)),
+                    .child(crate::style::primary_button(action(append, c.button).border_color(rgb(c.accent)),
                         "tool-append", c, cx, |s, w, cx| s.receive_choice(false, w, cx)))
                     .child(button(action(replace, c.ink), "tool-replace", c, cx, |s, w, cx| s.receive_choice(true, w, cx)))
                     .child(button(action(cancel, c.ink), "tool-cancel", c, cx, Self::dismiss_tool_menu)));

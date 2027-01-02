@@ -252,6 +252,7 @@ pub struct Library {
     // Directly opened files have stable display IDs but are not part of the
     // registered collection. These records are appended after the catalog.
     pub outside: HashMap<PathBuf,usize>,
+    pub(crate) outside_ratings: HashMap<PathBuf,u8>,
     pub(crate) listings: HashMap<usize, DirectoryListing>,
     pub folders: Vec<Folder>,
     pub roots: Vec<usize>,
@@ -429,6 +430,7 @@ impl Library {
         let id = self.books.len();
         self.books.push(Book {
             folder, title, original_tone, file: Some(path.to_owned()), incomplete: true,
+            rating: self.outside_ratings.get(&key).copied().unwrap_or_default(),
             format: path.extension().unwrap_or_default().to_string_lossy().to_uppercase().into(),
             ..Default::default()
         });

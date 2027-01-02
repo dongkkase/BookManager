@@ -7,8 +7,8 @@ impl Desk {
         let dest=&dialog.destination;
         let last = dialog.selected.len().checked_sub(1).and_then(|i| dialog.rows.bounds(i));
         let job=d.jobs.iter().find(|j|Some(&j.id)==dialog.job.as_ref());
-        json!({"summary":dialog.summary,"device":dialog.device.as_ref().map(|v|&v.id),
-            "failed":dest.failed,"waiting":dest.request.is_some(),"ready":dialog.block(d.running()).is_none(),
+        json!({"summary":dialog.summary,"device":dialog.device.as_ref().filter(|_| !d.status_failed).map(|v|&v.id),
+            "failed":dest.failed,"waiting":dest.request.is_some(),"ready":dialog.block(d).is_none(),
             "depth":dest.trail.len(),"entries":dest.entries.len(),"more":dest.more.is_some(),
             "error":dialog.error.is_some(),"large":dialog.large,
             "bodyOverflow": f32::from(dialog.body.max_offset().y),"bodyOffset": f32::from(-dialog.body.offset().y),

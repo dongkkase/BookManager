@@ -140,7 +140,13 @@ pub(super) fn load(tx: &Transaction, lib: &mut Library, resolver: &mut super::Re
     let mut authors_changed = false;
     while let Some(row) = rows.next()? {
         let path = Path::new(row.get_ref(0)?.as_str()?);
-        let Some(id) = resolver.book(lib, path) else { continue; };
+        let Some(id) = resolver.book(lib, path) else {
+            if let Some(rating) = row.get::<_, Option<u8>>(5)? {
+                ensure!(rating <= 100, "저장된 평점이 올바르지 않습니다.");
+                lib.outside_ratings.insert(crate::snapshot::key(path), rating);
+            }
+            continue;
+        };
         let mut details = Details::original(lib, id);
         for (index, field) in [&mut details.title, &mut details.author, &mut details.genre, &mut details.publisher]
             .into_iter().enumerate() {
@@ -177,7 +183,7 @@ impl Desk {
         self.lib.catalog_revision += 1;
         edited.install(&mut self.lib, id);
         self.find.invalidate(&mut self.browser);
-        if self.lib.shared.is_some() {
+        if self.lib.shared.is_some() && id < self.lib.registered().len() {
             self.lib.updated.retain(|&i| i != id);
             self.lib.updated.insert(0, id);
             self.lib.activity.dates[2].insert(id,chrono::Utc::now().timestamp_millis());

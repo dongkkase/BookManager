@@ -8,6 +8,8 @@ use crate::snapshot::{Position, profile};
 use chrono::Local;
 use rusqlite::{Connection, params};
 
+pub(crate) mod access;
+
 pub(super) fn annotation_lock() -> Result<std::fs::File> {
     let dir = profile();
     crate::profile::ensure_private(&dir)?;

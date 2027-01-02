@@ -756,6 +756,10 @@ impl Desk {
         }
         self.visit_directory(w,cx);
         self.check_location(w, cx);
+        self.navigation.restore_disk = match to {
+            Route::Folder(id) if !push && (self.directories.busy(id) || self.checking_directory(id)) => Some((id, None)),
+            _ => None,
+        };
         cx.notify();
     }
     fn history(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -917,10 +921,10 @@ impl Desk {
         self.replace_catalog(paths, false, window, cx);
     }
     fn replace_catalog(&mut self, paths: Vec<PathBuf>, use_copy: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.switch_catalog(paths, use_copy, false, window, cx);
+        self.switch_catalog(paths, use_copy, false, None, window, cx);
     }
     fn import_catalog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.switch_catalog(Vec::new(), true, true, window, cx);
+        self.switch_catalog(Vec::new(), true, true, None, window, cx);
     }
     fn detach_folder(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.pending || self.saving_catalog || self.lib.snapshot.is_some() || !self.lib.roots.contains(&id) { return; }
@@ -940,7 +944,8 @@ impl Desk {
             self.replace_catalog(remaining, false, w, cx);
         }
     }
-    fn switch_catalog(&mut self, paths: Vec<PathBuf>, use_copy: bool, import: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn switch_catalog(&mut self, paths: Vec<PathBuf>, use_copy: bool, import: bool,
+        completion: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if self.pending || self.saving_catalog || self.find.index.busy() {
             return;
         }
@@ -948,7 +953,8 @@ impl Desk {
         self.pending = true;
         self.status = None;
         cx.notify();
-        let local = !paths.is_empty();
+        // Disk-only browsing still has a real working directory after a file operation.
+        let local = !paths.is_empty() || (self.lib.local && self.files.file_action_completed());
         let frozen = self.frozen_snapshot;
         let saves=if use_copy {self.wait_history()} else {None};
         let task = cx.background_spawn(async move {
@@ -977,7 +983,14 @@ impl Desk {
                         s.files.path_result = None;
                         s.message(err.to_string(), cx);
                     }
-                    Ok(lib) => s.install_library(lib, import, false, w, cx),
+                    Ok(lib) => {
+                        s.install_library(lib, import, false, w, cx);
+                        // Visiting the refreshed shelf clears the old toast. A catalog
+                        // warning takes precedence over a successful scan.
+                        if s.status.is_none() && let Some(message) = completion {
+                            s.message(message, cx);
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -1057,6 +1070,11 @@ impl Desk {
         self.today();
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
         self.restore_display(w, cx);
+        // A path-only directory has no catalog row to resolve after a file operation.
+        // Restore its route and history without registering it or scanning siblings.
+        if let Some(trail) = &trail {
+            for path in &trail.disk { self.attach_directory(path); }
+        }
         let origin = outcome.move_origin.and_then(|path| {
             self.lib.directory(&path).or_else(|| self.attach_directory(&path)).map(Route::Folder)
         });
@@ -1092,18 +1110,22 @@ impl Desk {
         self.after_file_deletion(w,cx);
     }
     fn rescan(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.rescan_with_notice(None, w, cx);
+    }
+    fn rescan_with_notice(&mut self, completion: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
         if self.pending {return;}
         if let Route::Folder(id)=self.browser.route && self.lib.folders[id].transient {
             self.refresh_directory(id,w,cx);
+            if let Some(message) = completion { self.message(message, cx); }
             return;
         }
         if self.lib.snapshot.is_some() {
-            self.replace_catalog(vec![], true, w, cx);
+            self.switch_catalog(vec![], true, false, completion, w, cx);
         } else if self.lib.local {
             if self.lib.roots.is_empty() && self.lib.offline.is_empty() {
                 self.pop(Menu::Libraries, w, cx);
             } else {
-                self.replace_catalog(self.lib.connections(), false, w, cx);
+                self.switch_catalog(self.lib.connections(), false, false, completion, w, cx);
             }
         } else {
             self.refresh(w, cx);
@@ -1597,6 +1619,9 @@ impl Desk {
             root=root.child(self.image_dialog(w, cx));
         } else if matches!(self.menu,Menu::Cover | Menu::MetaCover) {
             if self.menu == Menu::MetaCover { root = root.child(self.metadata_results_window(w,cx)); }
+            if let Some(dialog) = self.preview.book_dialog() {
+                root = root.child(self.popup_layer(dialog, w, cx));
+            }
             root=root.child(self.cover_view(w,cx));
         } else if self.menu==Menu::Redraw {
             root=root.child(self.controls(keyboard::Area::Options, |s| s.shuffle_view(w, cx)));
@@ -1622,6 +1647,7 @@ impl Desk {
         if let Some(panel)=self.job_overlay(){root=root.child(panel);}
         if self.exit.active(){root=root.child(self.exit_overlay(cx));}
         self.resize_thumbnails(cx);
+        let root = self.scroll_thumb_events(root, cx);
         self.passage_events(root,cx)
     }
 }

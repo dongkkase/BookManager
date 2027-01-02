@@ -167,14 +167,10 @@ impl Desk {
         if self.menu == Menu::MetaSearch && self.keys.dialog_focused(w) && w.last_input_was_keyboard() {
             shadows.push(crate::style::outline_ring(c.accent, 2.));
         }
-        let mut dialog = col().relative().w(px(geo.width)).h(px(geo.height)).flex_none()
+        let dialog = col().relative().w(px(geo.width)).h(px(geo.height)).flex_none()
             .bg(rgb(c.card)).border_1().border_color(rgb(c.line)).rounded(px(17.))
             .shadow(shadows).overflow_hidden().occlude()
             .child(self.result_search_header(geo, pending, w, cx));
-        if let Some(v) = session && v.assist.running.is_some() {
-            dialog = dialog.child(col().w_full().flex_none().px(px(18.)).py(px(8.))
-                .border_b_1().border_color(rgb(c.line)).child(self.assistance(v,cx)));
-        }
         let list = self.search_result_list(geo,focused,pending,status,w,cx);
         let preview = if let Some(v) = session && let Some(hit) = v.hit() {
             self.hit_card(geo,v,hit,w,cx)
@@ -208,7 +204,7 @@ impl Desk {
                 .line_height(px((interface::size(12.) * 2.7).max(34.))).flex_none());
         heading = heading.child(grow());
         if let Some(v) = session {
-            let mut message = if v.assist.running.is_none() { v.assist.status.clone() } else { String::new() };
+            let mut message = v.assist.status.clone();
             if !state.explorer.cache_error.is_empty() {
                 if !message.is_empty() { message.push('\n'); }
                 message.push_str(&state.explorer.cache_error);

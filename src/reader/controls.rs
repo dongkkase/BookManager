@@ -455,7 +455,11 @@ impl Reader {
                     return true;
                 }
             }
-            if self.voice.open && self.panel == Panel::None && current.is_none() && !mods.shift && !typing {
+            if self.voice.open && self.panel == Panel::None && current.is_none() && !typing {
+                if mods.shift && self.controls.bounds("pin").is_some() {
+                    self.controls.focus("pin", w, cx);
+                    return true;
+                }
                 for name in ["tts-prev", "tts-play", "tts-stop", "tts-next", "tts-rate"] {
                     if self.controls.bounds(name).is_some() {
                         self.controls.focus(name, w, cx);

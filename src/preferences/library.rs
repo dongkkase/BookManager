@@ -181,6 +181,10 @@ impl Panel {
             && self.confirm_reset.is_none() && self.folders.as_ref().is_some_and(|v|!v.busy())
     }
 
+    pub(crate) fn confirming_library_cache(&self) -> bool {
+        self.opened && self.page == 2 && self.returning
+    }
+
     fn folder_cursor(&self)->bool {
         self.page==2 && self.focus==Focus::Body(1)
     }
@@ -287,8 +291,39 @@ impl Desk {
         }).detach();
     }
 
+    pub(crate) fn clear_preference_matches(&mut self,
+        clear: impl FnOnce() -> anyhow::Result<usize> + Send + 'static, w: &mut Window, cx: &mut Context<Self>) {
+        let p = &mut self.prefs;
+        p.returning = false;
+        self.menu = Menu::Preferences;
+        self.focus.focus(w, cx);
+        if p.maintenance_busy() {return;}
+        let revision = p.revision;
+        p.clearing_duplicate_cache = true;
+        p.maintenance_error = None;
+        cx.notify();
+        let worker = cx.background_spawn(async move {clear()});
+        cx.spawn(async move |desk, cx| {
+            let result = worker.await;
+            let _ = desk.update(cx, |s, cx| {
+                s.prefs.clearing_duplicate_cache = false;
+                match result {
+                    Ok(count) => {
+                        s.invalidate_match_counts();
+                        let message = interface::tr("중복 매칭 캐시가 초기화되었습니다.");
+                        s.message(format!("{message} ({count})"), cx);
+                    }
+                    Err(error) => s.maintenance_notice(revision,
+                        interface::translated!("중복 캐시 초기화 실패: {}", error), cx),
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     pub(super) fn library_action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
         if !self.prefs.editing_folders() || self.work_busy() || self.pending || self.saving_catalog {return;}
+        if matches!(action, Action::Refresh | Action::Clear) && self.prefs.maintenance_busy() {return;}
         if action!=Action::Browse && self.prefs.folder_inputs().is_some() {
             self.dismiss_folder_editor(w,cx);
         }
@@ -310,7 +345,8 @@ impl Desk {
                 let roots=state.saved.iter().map(|r|r.path.clone()).collect::<Vec<_>>();
                 if roots.is_empty() || (self.automated && !self.safe_registry_fixture(roots.iter())) {return;}
                 self.prefs.returning=true;
-                self.refresh_registered_folders(roots,w,cx);
+                self.prefs.maintenance_error = None;
+                self.refresh_registered_folders(roots,Some(self.prefs.revision),w,cx);
             }
             Action::Clear=>if !self.ask_preference(Question::Duplicates,w,cx) {
                 self.pop(Menu::ClearDuplicates,w,cx);

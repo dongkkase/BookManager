@@ -46,9 +46,6 @@ impl Desk {
                     .child(self.speech_button(Action::Install,caption,true,cx).flex_1().min_w_0())
                     .child(form::copy(status,c)));
             }
-            if !model.busy && !model.unknown && !model.message.is_empty() {
-                local=local.child(form::copy(interface::tr(&model.message).to_owned(),c));
-            }
         }else{local=local.child(form::copy("설치 상태 확인 중",c));}
         let panel=self.form_page().child(local.child(form::copy("모델: Supertonic OpenRAIL-M · 추론 코드: MIT",c)));
         let mut cloud=self.form_group("TTS API");
@@ -77,22 +74,5 @@ impl Desk {
         let node=p.form.mark(node,index)
             .when(p.keyboard_nav && p.focus==Focus::Body(index),|n|n.child(visible_ring(c.accent,11.,6.)));
         self.form_button(node, action, cx)
-    }
-
-    pub(in crate::preferences) fn speech_question(&self,yes:bool,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let mut actions=row().w_full().justify_end().flex_none().gap(px(10.)).flex_wrap();
-        for (i,title) in ["아니오","예"].into_iter().enumerate() {
-            let option=outline(c).h(px(interface::row_height(36.)))
-                .when(yes==(i==1),|n|n.border_2().border_color(rgb(c.accent)))
-                .child(label(title,12.5,610.,c.ink));
-            actions=actions.child(button(option,("speech-confirm",i),c,cx,move|s,_,cx|s.speech_confirm(i==1,cx)));
-        }
-        let dialog=card(c).w(px((self.width-60.).clamp(270.,520.))).max_h(px((self.height-72.).max(220.)))
-            .p(px(20.)).gap(px(15.)).child(label("Supertonic 3 (로컬)",16.,690.,c.ink).whitespace_normal().flex_none())
-            .child(crate::style::scroll::Area(col().id("speech-details").overflow_y_scroll()
-                .child(super::super::view::help(Question::Install.message(),c))))
-            .child(actions);
-        center().absolute().inset_0().occlude().child(crate::style::backdrop(c.scrim(),5.)).child(dialog)
     }
 }

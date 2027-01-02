@@ -5,6 +5,8 @@ use chrono::{Datelike, Local, NaiveDate};
 mod journal;
 mod keepsakes;
 mod goal;
+const INVALID_GOAL: &str = "0~1,000권, 0~744시간 범위로 입력하세요.";
+pub(crate) const GOAL_SAVE_FAILED: &str = "목표를 저장하지 못했습니다. 다시 시도해 주세요.";
 mod layout;
 mod picks;
 mod onboard;
@@ -97,13 +99,14 @@ impl Desk {
         let goal = match goal::goal_values(&self.goal_inputs[0].read(cx).content, &self.goal_inputs[1].read(cx).content) {
             Ok(goal) => goal,
             Err(index) => {
-                self.goal_error = Some("0~1,000권, 0~744시간 범위로 입력하세요.".into());
+                self.goal_error = Some(INVALID_GOAL.into());
                 self.goal_inputs[index].focus_handle(cx).focus(w, cx);
                 self.show_goal_input(false, w, cx);
                 cx.notify();
                 return;
             }
         };
+        self.goal_error = None;
         let submitted = (self.year, self.month);
         let month = format!("{:04}-{:02}", submitted.0, submitted.1);
         let expected = self.lib.activity.goals.get(&month).copied();
@@ -135,8 +138,18 @@ impl Desk {
                         }
                         if current && s.editing_goal { s.finish_goal(w, cx); }
                     }
-                    Err(error) if current && s.editing_goal => s.goal_error = Some(error.to_string()),
-                    Err(error) => s.message(error.to_string(), cx),
+                    Err(error) => {
+                        let message = if error.is::<crate::shared::GoalChanged>() {
+                            error.to_string()
+                        } else {
+                            GOAL_SAVE_FAILED.to_owned()
+                        };
+                        if current && s.editing_goal {
+                            s.goal_error = Some(message);
+                        } else {
+                            s.message(interface::tr(&message), cx);
+                        }
+                    }
                 }
                 cx.notify();
             });

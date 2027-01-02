@@ -81,8 +81,10 @@ fn remove(db:&Store,device:&Device)->Result<()> {
 }
 
 impl Server {
-    pub fn devices(&self)->Result<Vec<Device>> {
-        Ok(array(&self.inner.db.snapshot()?["devices"]).iter().map(Device::new).collect())
+    pub fn status(&self) -> Result<(Vec<Device>, Vec<Progress>)> {
+        let state = self.inner.db.snapshot()?;
+        let devices = array(&state["devices"]).iter().map(Device::new).collect();
+        Ok((devices, transfer::jobs(&state, Some(&self.inner.transfers))))
     }
 
     pub fn revoke(&self,device:&Device)->Result<()> {

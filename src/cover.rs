@@ -70,9 +70,20 @@ impl Spring {
 }
 
 impl Preview {
+    pub(crate) fn book_dialog(&self) -> Option<Menu> {
+        let gallery = self.gallery.as_ref()?;
+        match (&gallery.source, gallery.item) {
+            (Origin::Library(Source::Book), Some(Entry::Book(id))) => Some(Menu::Book(id)),
+            _ => None,
+        }
+    }
+
     pub fn anchor(&self)->impl IntoElement {
         let cell=self.anchor.clone();
-        canvas(move |bounds,_,_|cell.set(Some(bounds)),|_,_,_,_|{}).absolute().size_full()
+        // The jacket is an in-flow child. An unpositioned absolute canvas
+        // would use its static position one whole cover below the trigger.
+        canvas(move |bounds, _, _| cell.set(Some(bounds)), |_, _, _, _| {})
+            .absolute().inset_0()
     }
 
     pub fn probe(&self)->Option<[usize;3]> {
@@ -83,6 +94,11 @@ impl Preview {
     #[cfg(feature = "visual-checks")]
     pub(crate) fn focused(&self, w: &Window) -> Option<usize> {
         self.gallery.as_ref()?.controls.iter().position(|handle| handle.is_focused(w))
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn source_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.anchor.get()
     }
 
     #[cfg(feature = "visual-checks")]
@@ -436,7 +452,8 @@ impl Desk {
             } else if self.menu==Menu::Cover {
                 if let (Origin::Library(Source::Book), Some(Entry::Book(id))) = (g.source, g.item) {
                     self.menu = Menu::Book(id);
-                    self.focus.focus(w, cx);
+                    self.keys.restore_parent_controls();
+                    self.focus_popup_option("info-cover", w, cx);
                 } else {
                     self.menu = Menu::None;
                     self.restore_control(false, w, cx);

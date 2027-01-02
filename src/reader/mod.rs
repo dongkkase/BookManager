@@ -231,7 +231,7 @@ pub struct Session {
     singles:Arc<HashSet<String>>,
     highlights:Vec<Mark>,
     requested_mark: Option<usize>,
-    _reading_lock: Option<std::fs::File>,
+    _reading_lock: Option<storage::access::Reading>,
     motion:String,
 }
 
@@ -292,6 +292,8 @@ pub(crate) fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<Path
     shared: Option<crate::shared::Shared>,request:&opening::Request) -> Result<Opened> {
     anyhow::ensure!(!request.cancelled(),"책 열기가 취소됐습니다.");
     let mut kind=kind(&path).context("지원하는 책 파일을 선택하세요.")?;
+    // Only page insertions can invalidate the viewer's live anchors.
+    let book = matches!(kind, "comic" | "epub").then(|| storage::access::Book::reading(&path)).transpose()?;
     paths.retain(|p|self::kind(p).is_some() && p.parent()==path.parent());
     if !paths.contains(&path){paths.push(path.clone());}
     paths.sort_by(|a, b| leaf::comic::natural(&a.to_string_lossy(), &b.to_string_lossy()).then(a.cmp(b)));
@@ -314,7 +316,7 @@ pub(crate) fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<Path
     lock.try_lock_shared().context("주석을 가져오는 중입니다. 잠시 후 다시 시도하세요.")?;
     let lease = snapshot.as_deref().map(crate::import::hold).transpose()?.flatten();
     let mut session=Session{proof:false,singles:Default::default(),paths:paths.into(),index,kind,snapshot,resume:Value::Null, _snapshot_lock: lease, shared, progress:None,
-        requested_mark: None, _reading_lock: Some(lock),
+        requested_mark: None, _reading_lock: Some((lock, book)),
         prefs:Preferences::for_kind(kind),marks:vec![],highlights:vec![],motion:"full".into()};
     if let Some(root)=session.snapshot.as_deref() {
         if session.shared.is_none() {

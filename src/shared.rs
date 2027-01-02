@@ -6,6 +6,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, Transactio
 use serde_json::Value;
 use std::{fs, path::{Path, PathBuf}, sync::Arc, time::Duration};
 use unicode_normalization::UnicodeNormalization;
+use crate::reader::storage::access::Edit as ReaderEdit;
 
 mod progress;
 mod positions;
@@ -18,13 +19,13 @@ mod providers;
 mod sharing;
 pub(crate) mod voice;
 mod paths;
-pub(crate) use paths::{change_local_paths, undo_local_paths};
+pub(crate) use paths::{change_local_paths, undo_local_paths, pending_local_removals, remove_local_paths};
 mod tree;
 pub(crate) mod scan;
 mod watch;
 pub(crate) use watch::Revision;
 pub use progress::{Progress, Update, History};
-pub(crate) use progress::ProgressChanged;
+pub(crate) use progress::{GoalChanged, ProgressChanged};
 pub(crate) use progress::{ReadingRecord,save_record};
 
 pub(crate) fn progress_key(db:&Connection,path:&Path)->Result<String> {
@@ -93,7 +94,7 @@ pub(crate) fn open_existing(path: &Path, write: bool) -> Result<Connection> {
     Ok(first?)
 }
 
-fn key(path: &Path) -> Result<String> {
+pub(crate) fn key(path: &Path) -> Result<String> {
     ensure!(path.is_absolute() && !path.components().any(|c| c == std::path::Component::ParentDir),
         "등록된 경로를 확인해 주세요.");
     let text = path.to_str().context("경로를 읽을 수 없습니다.")?;
@@ -186,27 +187,22 @@ impl Shared {
     }
 
     fn write_linked<T>(&self,root:Option<&Path>,action:impl FnOnce(&Transaction,bool)->Result<T>)->Result<T> {
-        self.write_checked(root,None,action)
+        let edit = root.map(ReaderEdit::all).transpose()?;
+        self.write_checked(edit.as_ref(),None,action)
     }
 
-    fn write_checked<T>(&self,root:Option<&Path>,wait:Option<Duration>,action:impl FnOnce(&Transaction,bool)->Result<T>)->Result<T> {
+    fn write_checked<T>(&self,edit:Option<&ReaderEdit>,wait:Option<Duration>,action:impl FnOnce(&Transaction,bool)->Result<T>)->Result<T> {
         let mut db = self.connect(true).context("기존 서재 DB에 접근할 수 없습니다.")?;
         if let Some(wait)=wait {db.busy_timeout(wait)?;}
-        let mut guard=None;
         let mut local=false;
-        if let Some(root)=root {
-            profile::ensure_private(root)?;
-            let reader=profile::open_private(&root.join(".annotations-lock"))?;
-            reader.try_lock().context("열린 뷰어를 닫고 다시 시도하세요.")?;
-            guard=Some(reader);
-            local=paths::attach(&db,"reader",&root.join("Reader.sqlite"))? && paths::has(&db,"reader.storage","book")?;
+        if let Some(edit) = edit {
+            local=paths::attach(&db,"reader",&edit.root().join("Reader.sqlite"))? && paths::has(&db,"reader.storage","book")?;
         }
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)
             .context("기존 앱에서 저장 중입니다. 잠시 후 다시 시도하세요.")?;
         let value = action(&tx,local)?;
         self.verify_paths()?;
         tx.commit()?;
-        drop(guard);
         Ok(value)
     }
 

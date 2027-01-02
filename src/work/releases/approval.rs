@@ -76,7 +76,7 @@ impl Desk {
         let t = if inactive { 0. } else { self.bar_hover.amount(key) };
         let face = Lettering::workspace(12., 800., c.button);
         let node = center().flex_none().min_h(px(interface::size(34.))).px(px(13.)).gap(px(6.)).rounded(px(8.))
-            .bg(rgb(mix(c.accent, c.hover, t)))
+            .bg(rgb(c.primary_fill(t)))
             .child(icon(image, 15., c.button)).child(shaped_caption(face.shape(interface::tr(title), w), face.size * 1.25));
         if inactive {
             node.id("release-build").opacity(0.5)

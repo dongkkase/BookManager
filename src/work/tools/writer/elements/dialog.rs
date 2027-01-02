@@ -38,8 +38,7 @@ impl Desk {
             .border_1().border_color(rgb(c.line)).child(label("취소", 13., 450., c.ink));
         let apply = center().h(px(dialog_action_height())).px(px(13.)).rounded(px(9.)).bg(rgb(c.accent))
             .child(label(title, 13., interface::list_weight(650.), c.button));
-        let apply = click(apply, "inline-apply", cx, Self::apply_writer_prompt)
-            .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))).active(|n| n.opacity(0.83));
+        let apply = crate::style::primary_button(apply, "inline-apply", c, cx, Self::apply_writer_prompt);
         row().w_full().flex_none().gap(px(8.)).px(px(padding)).py(px(if padding == 22. { 14. } else { 10. }))
             .border_t_1().border_color(rgb(c.line)).child(grow())
             .when(divider, |n| n.child(button(cancel, "inline-x", c, cx, Self::close_writer_prompt))).child(apply)

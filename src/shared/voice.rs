@@ -93,7 +93,12 @@ impl Shared {
     pub fn voice_key(&self,engine:Engine)->Result<String> {
         let i=match engine {Engine::Openai=>0,Engine::Google=>1,_=>anyhow::bail!("클라우드 음성이 아닙니다.")};
         let key=secret(&self.settings()?.value,i).to_owned();
-        ensure!(!key.is_empty(),"{} 낭독용 인증 정보를 설정하세요.",engine.title());
+        if key.is_empty() {
+            if engine == Engine::Google {
+                anyhow::bail!("설정 > 음성 읽기 > TTS API에서 Google TTS 인증 정보를 입력하세요.");
+            }
+            anyhow::bail!("설정 > 음성 읽기 > TTS API에서 OpenAI TTS API Key를 입력하세요.");
+        }
         Ok(key)
     }
 

@@ -65,7 +65,7 @@ impl UpdateDialog {
 
     pub(in crate::work) fn button(&self, caption: &'static str, primary: bool, hover: f32, w: &Window) -> Div {
         let c = self.c;
-        let bg = if primary { mix(c.accent, c.hover, hover) } else { mix(c.card, c.hover, hover) };
+        let bg = if primary { c.primary_fill(hover) } else { mix(c.card, c.hover, hover) };
         // The bundled macOS face uses the same outlines for these controls
         // as the title. Preserve the requested weight for custom fonts.
         let weight = if cfg!(target_os = "macos") && interface::uses_bundled_face() { 400. } else { 800. };

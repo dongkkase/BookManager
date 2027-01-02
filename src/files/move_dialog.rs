@@ -92,12 +92,10 @@ impl Desk {
     }
 
     pub(crate) fn can_move_folder(&self, id: usize) -> bool {
-        if !self.lib.local || (self.lib.snapshot.is_some() && self.lib.shared.is_none()) { return false; }
+        if !self.writable_files() { return false; }
         let Some(folder) = self.lib.folders.get(id) else { return false; };
         if self.lib.roots.is_empty() || folder.path.file_name().is_none() { return false; }
-        let source = engine::folded(&folder.path);
-        !self.lib.roots.iter().any(|&i| engine::folded(&self.lib.folders[i].path).starts_with(&source))
-            && !self.lib.offline.iter().any(|p| engine::folded(p).starts_with(&source))
+        !self.contains_library(id)
     }
 
     pub fn move_target(&mut self,entry:Entry,series:bool,w:&mut Window,cx:&mut Context<Self>) {
@@ -107,18 +105,27 @@ impl Desk {
     }
 
     pub(crate) fn move_entries(&mut self, entries: Vec<Entry>, folder: bool, series: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.lib.local || self.pending || self.opening_book || self.tracking_reader {return;}
+        if !self.writable_files() || self.pending || self.opening_book || self.tracking_reader {return;}
         let mut paths=Vec::new();
         for e in entries {
             match e {
                 Entry::Folder(i) if folder && self.can_move_folder(i)=>paths.push(self.lib.folders[i].path.clone()),
-                Entry::Book(i) if !folder && i<self.lib.registered().len()=>{
+                Entry::Book(i) if !folder && (i < self.lib.registered().len() || !self.browser.route.reading_list())=>{
                     if let Some(path)=self.lib.path(i) {paths.push(path);}
                 }
                 _=>{}
             }
         }
-        if paths.is_empty() || self.lib.roots.is_empty() {self.message("등록 루트를 제외한 항목을 선택하세요.",cx);return;}
+        if !series && self.lib.roots.is_empty() {
+            let message = interface::tr("환경설정에서 대상 라이브러리를 먼저 등록해주세요.");
+            if self.automated {
+                self.notice(notice::Tone::Warning, message, cx);
+            } else {
+                drop(w.prompt(gpui::PromptLevel::Warning, interface::tr("경고"), Some(message), &[interface::tr("확인")], cx));
+            }
+            return;
+        }
+        if paths.is_empty() { self.message("등록 루트를 제외한 항목을 선택하세요.", cx); return; }
         let libraries = self.lib.roots.iter().copied().filter(|&id| {
             !folder || !paths.iter().any(|path| self.lib.folders[id].path.starts_with(path))
         }).collect::<Vec<_>>();
@@ -274,7 +281,10 @@ impl Desk {
         };
         match d.draft.plan(d.folder || current.is_some()) {
             Ok(mut plan) => {
-                if !d.folder { plan.cleanup.retain(|path| Some(path) == current); }
+                if !d.folder {
+                    plan.selected_paths = d.paths.iter().cloned().collect();
+                    plan.cleanup.retain(|path| Some(path) == current);
+                }
                 let action = if let Some(root) = d.target {
                     let folder = if d.folder {
                         Some(match d.draft.folder_plans.as_slice() {

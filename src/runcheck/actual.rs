@@ -177,7 +177,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             "ctrl-alt-shift-f"|"ctrl-alt-shift-p"|"ctrl-alt-shift-t"|"ctrl-alt-shift-c"|"ctrl-alt-shift-b"|"ctrl-alt-shift-7"|"ctrl-alt-a"|"ctrl-alt-shift-s"|"ctrl-alt-s"|"ctrl-f"|"ctrl-k"|"cmd-k"|"ctrl-enter"));
                         let service = op.strip_prefix("organize-work-service-key-").filter(|s| matches!(*s,
                             "tab" | "shift-tab" | "up" | "down" | "home" | "end" | "enter" | "escape" | "space" | "pageup" | "pagedown"
-                            | "f4" | "alt-up" | "alt-down" | "shift-space" | "기"));
+                            | "f4" | "alt-up" | "alt-down" | "shift-up" | "shift-down" | "shift-space" | "기"));
                         if author.is_some() || service.is_some() || matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
                             "organize-key-pageup" | "organize-key-pagedown" |
                             "organize-key-meta-latest"|"organize-key-meta-save"|"organize-key-meta-batch"|"organize-key-meta-down"|"organize-key-meta-up"|"organize-key-meta-select"|"organize-key-meta-cover"|
@@ -388,6 +388,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             if stage.starts_with("organize-tool-writer-wheel-") && s.writer_moving(cx)
                 || stage.starts_with("organize-work-service-") && s.sharing_menu_moving()
                 || s.menu == Menu::Preferences && (s.prefs.choice_moving() || s.bar_hover.running())
+                || s.menu == Menu::MetaSearch && s.metadata_dropdown_moving()
                 || s.menu == Menu::MissingVolumes && s.notice.entering()
                 || s.menu == Menu::Recommendations && s.daily.preferences_moving()
                 || report_cards && s.checking_cover_stamps()

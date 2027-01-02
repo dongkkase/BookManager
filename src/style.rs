@@ -117,6 +117,12 @@ impl Colors {
         }
     }
 
+    // Keep accent captions and icons on the same side of the contrast range
+    // throughout the transition, including light accents on dark themes.
+    pub(crate) fn primary_fill(self, hover: f32) -> u32 {
+        mix(self.accent, self.ink, 0.14 * hover)
+    }
+
     pub fn surface(self, color: u32) -> Rgba { rgba((color << 8) | u32::from(self.surface)) }
 
     pub fn scrim(self) -> Rgba {
@@ -192,6 +198,33 @@ pub(crate) fn sync_chrome(c: Colors, index: usize, cx: &mut App) {
 
 pub(crate) fn chrome() -> Colors { CHROME.get() }
 pub(crate) fn frame_colors() -> Colors { FRAME.get() }
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn primary_button_contrast_is_preserved_throughout_hover_and_press() {
+    let luminance = |rgb: u32| {
+        let channel = |shift: u32| {
+            let v = f64::from((rgb >> shift) & 255) / 255.;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    };
+    for (accent, tone) in TONES.iter().enumerate() {
+        for dark in [false, true] {
+            for style in [0, 1] {
+                let c = Colors::workspace(Theme { style, accent, ..Theme::default() }, dark);
+                let ink = luminance(c.button);
+                let fills = (0..=20).map(|step| c.primary_fill(step as f32 / 20.))
+                    .chain([mix(c.accent, c.ink, 0.22)]);
+                for fill in fills {
+                    let bg = luminance(fill);
+                    let ratio = (ink.max(bg) + 0.05) / (ink.min(bg) + 0.05);
+                    assert!(ratio >= 4.5, "{} dark={dark} style={style} ratio={ratio}", tone.key);
+                }
+            }
+        }
+    }
+}
 
 pub(crate) fn outline_ring(color: u32, radius: f32) -> BoxShadow {
     BoxShadow {
@@ -600,6 +633,18 @@ pub fn button(
     action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
 ) -> Stateful<Div> {
     click(node, id, cx, action).hover(move |s| s.bg(rgb(c.hover))).active(move |s| s.bg(rgb(c.tint)))
+}
+
+pub(crate) fn primary_button(
+    node: Div,
+    id: impl Into<ElementId>,
+    c: Colors,
+    cx: &Context<Desk>,
+    action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
+) -> Stateful<Div> {
+    click(node.bg(rgb(c.accent)), id, cx, action)
+        .hover(move |s| s.bg(rgb(c.primary_fill(1.))))
+        .active(move |s| s.bg(rgb(mix(c.accent, c.ink, 0.22))))
 }
 pub fn header_hit() -> f32 { crate::interface::size(28.).max(30.) }
 

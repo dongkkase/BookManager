@@ -422,10 +422,14 @@ impl Snapshot {
             if !hidden.is_empty() && hidden.contains(text(0)) {continue;}
             let path = Path::new(text(0));
             let Some(parent) = path.parent() else { continue };
+            let rating = (row.get::<_, f64>(9).unwrap_or_default() * 10.).round().clamp(0., 100.) as u8;
             let (dir, relative) = if let Some(id) = last_dir && lib.folders[id].path.as_os_str() == parent.as_os_str() {
                 (id, true)
             } else {
-                let Some(id) = folder(&mut lib, &mut dirs, parent) else { continue };
+                let Some(id) = folder(&mut lib, &mut dirs, parent) else {
+                    if rating > 0 { lib.outside_ratings.insert(key(path), rating); }
+                    continue;
+                };
                 last_dir = Some(id);
                 (id, parent == lib.folders[id].path)
             };
@@ -464,7 +468,7 @@ impl Snapshot {
                 modified_ms: millis as i64,
                 created_ms: 0,
                 pages: row.get(8).unwrap_or_default(),
-                rating: (row.get::<_, f64>(9).unwrap_or_default() * 10.).round().clamp(0., 100.) as u8,
+                rating,
                 incomplete: row.get::<_, i32>(10).unwrap_or_default() == 0,
                 percent: 0,
                 marks: 0,
@@ -518,7 +522,7 @@ impl Snapshot {
              position_seconds, duration_seconds, locator_json, last_read_at FROM reading_states
              WHERE deleted_at='' ORDER BY last_read_at DESC{tie}"))?;
         let mut rows = query.query([])?;
-        for &id in lib.recent.iter().chain(&lib.reading).chain(&lib.finished) { lib.books[id].percent = 0; }
+        for &id in lib.activity.positions.keys() { lib.books[id].percent = 0; }
         lib.activity.checking = false;
         lib.activity.resume = None;
         lib.activity.dates[0].clear();
@@ -528,8 +532,11 @@ impl Snapshot {
         lib.finished.clear();
         while let Some(row) = rows.next()? {
             let path = Path::new(row.get_ref(0)?.as_str()?);
-            let file = lib.lookup(path);
-            let Some(id) = file.or_else(|| {
+            // A browsed folder also has direct entries, but those books must
+            // not inflate shelf counts. The recent limit only applies to the list.
+            let outside = if lib.outside.is_empty() { None } else { lib.outside.get(&key(path)).copied() };
+            let file = if outside.is_none() { lib.lookup(path) } else { None };
+            let Some(id) = file.or(outside).or_else(|| {
                 if lib.recent.len() < 50 { lib.outside_book(path) } else { None }
             }) else { continue };
             if lib.recent.len() < 50 {

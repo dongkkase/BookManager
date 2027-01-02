@@ -13,7 +13,16 @@ export async function checkFirstLibrary({ step, source, folder, db, library }) {
     assert.equal(db.prepare('SELECT count(*) FROM reading_states').pluck().get(), old);
     const page = async key => (await step('organize-keys-' + key)).controls;
     assert.ok((await page('pagedown')).journal.scroll === 0);
-    assert.equal((await page('focus-welcome-action')).control, 'welcome-action');
+    const welcome = async () => {
+        const { control, welcome: { button, viewport } } = await page('focus-welcome-action');
+        assert.equal(control, 'welcome-action');
+        const [x, y, width, height] = button;
+        const [left, top, w, h] = viewport;
+        assert.ok(width > 0 && height > 0 && x >= left && y >= top);
+        assert.ok(x + width <= left + w && y + height <= top + h);
+        return button;
+    };
+    const normal = await welcome();
     assert.equal((await page('tab')).control, 'build-version');
     assert.equal((await page('shift-tab')).control, 'welcome-action');
     assert.equal((await page('shift-tab')).control, 'help');
@@ -21,6 +30,14 @@ export async function checkFirstLibrary({ step, source, folder, db, library }) {
     const down = (await page('pagedown')).journal;
     assert.equal(down.scroll > 0, down.limit > 0);
     assert.ok((await page('pageup')).journal.scroll === 0);
+    await step('appearance-english');
+    const enlarged = await welcome();
+    assert.ok(enlarged[2] > normal[2] && enlarged[3] > normal[3]);
+    const scrolled = (await page('pagedown')).journal;
+    assert.equal(scrolled.scroll > 0, scrolled.limit > 0);
+    assert.ok((await page('pageup')).journal.scroll === 0);
+    await step('appearance-korean');
+    assert.deepEqual(await welcome(), normal);
     const guide = (await step('organize-keys-bar-welcome')).work;
     assert.equal(guide.menu, 'Preferences');
     assert.equal(guide.prefs.page, 2);

@@ -237,6 +237,7 @@ fn verify(snapshot:Option<&Path>)->Result<()> {
 
 fn verify_artwork(link:&Shared,folder:&Path,profile:&Path,txt:&Path,pic:&crate::publication::artwork::Candidate)->Result<()> {
     use crate::shared::metadata::artwork::{Options,Request};
+    use crate::reader::storage::access::{Book, Edit};
     use crate::work::container::{Item,Kind,pack};
     let request=|path:&Path,append:bool|->Result<Request>{
         let stamp=identity(path)?.unwrap();
@@ -289,12 +290,37 @@ fn verify_artwork(link:&Shared,folder:&Path,profile:&Path,txt:&Path,pic:&crate::
     pack(Kind::Zip,&book,&items,b"keep",false,&Job::default())?;
     let before=identity(&rar)?;
     let original=fs::read(&book)?;
+    let stale = request(&book, true)?;
+    fs::write(&book, b"changed outside the app")?;
+    let error = stale.save(link, profile, &Job::default()).err().unwrap();
+    assert_eq!(error.to_string(), crate::interface::tr("편집 중 원본 파일이 변경되었습니다. 파일을 목록에서 제거한 뒤 다시 추가해 주세요."));
+    assert_eq!(fs::read(&book)?, b"changed outside the app");
+    fs::write(&book, &original)?;
+
+    let reader = crate::profile::open_private(&profile.join(".annotations-lock"))?;
+    reader.try_lock_shared()?;
+    let open = Book::reading(&book)?;
+    let alias = temp.path().join("..").join(temp.path().file_name().unwrap()).join("comic.cbz");
+    let second = Book::reading(&alias)?;
+    let blocked = save(&book, true).err().unwrap();
+    assert_eq!(blocked.to_string(), crate::interface::tr("읽던 위치와 책갈피를 보존하려면 이 책의 뷰어를 닫은 뒤 저장해 주세요."));
+    assert!(!dir.join("bak").exists());
+    assert!(link.write_linked(Some(profile), |_, _| Ok(())).is_err());
     let converted=save(&rar,true)?;
     assert_ne!(converted.path,book);
     assert!(converted.backup.is_none() && converted.path.exists());
     assert_eq!(Kind::detect(&converted.path)?,Kind::Zip);
     assert_eq!(identity(&rar)?,before);
     assert_eq!(fs::read(&book)?,original);
+    drop(open);
+    assert!(Edit::cover(profile, &book).is_err());
+    drop(second);
+    let other = Book::reading(&rar)?;
+    let edit = Edit::cover(profile, &book)?;
+    assert!(Book::reading(&book).is_err());
+    assert!(Book::reading(&alias).is_err());
+    assert!(Edit::cover(profile, &book).is_err());
+    drop(edit);
     let state=json!({"pageIndex":1,"pageCount":3,"nativeScrollFraction":0.37});
     Progress::begin(link,&book)?.unwrap().0.save("comic",&state,0.)?;
     link.write(|tx|{
@@ -312,6 +338,10 @@ fn verify_artwork(link:&Shared,folder:&Path,profile:&Path,txt:&Path,pic:&crate::
     assert_eq!(position["pageIndex"],2);
     assert_eq!(position["pageCount"],4);
     assert_eq!(position["locator"]["comicScrollPosition"],json!({"pageIndex":2,"offsetRatio":0.37}));
+    drop((other, reader));
+    let maintenance = Edit::all(profile)?;
+    assert!(save(&book, false).is_err());
+    drop(maintenance);
     Ok(())
 }
 

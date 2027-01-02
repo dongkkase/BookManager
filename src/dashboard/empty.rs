@@ -53,12 +53,13 @@ impl Desk {
 
     pub(super) fn empty_history(&self, max: f32, w: &Window) -> Div {
         let width = max * if max <= 420. { 0.9 } else { 0.65 };
-        let title = if self.lib.activity.resume.is_none() { "최근 읽은 책을 확인하고 있습니다" }
-            else { "아직 읽기 기록이 없습니다" };
-        let heading = Lettering { size: interface::size(24.), weight: 720., spacing: -0.02, ink: 0xffffff };
         let note = Lettering { size: interface::size(13.), weight: 450., spacing: -0.02, ink: 0xe2eaff };
-        col().flex_1().justify_center().items_start().gap(px(9.)).mt(px(12.))
-            .child(onboard::prose(title, heading, width, 1.3, w))
+        let panel = col().flex_1().justify_center().items_start().gap(px(9.)).mt(px(12.));
+        if self.lib.activity.checking {
+            return panel.child(onboard::prose("최근 읽은 항목을 불러오는 중...", note, width, 1.6, w));
+        }
+        let heading = Lettering { size: interface::size(24.), weight: 720., spacing: -0.02, ink: 0xffffff };
+        panel.child(onboard::prose("아직 읽기 기록이 없습니다", heading, width, 1.3, w))
             .child(onboard::prose("책을 열면 이곳에서 다시 찾고 이어서 읽을 수 있습니다.", note, width, 1.6, w))
     }
 

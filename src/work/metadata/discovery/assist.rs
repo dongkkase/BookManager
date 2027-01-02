@@ -47,18 +47,17 @@ pub(super) struct Assist {
 }
 
 impl Desk {
-    pub(super) fn end_assist(&mut self,w:&mut Window,cx:&mut Context<Self>)->bool {
+    fn end_assist(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let state=&mut self.work.metadata;
-        let Some(v)=state.explorer.session.as_mut() else {return false;};
+        let Some(v)=state.explorer.session.as_mut() else {return;};
         let a=&mut v.assist;
-        if a.running.take().is_none() {return false;}
+        if a.running.take().is_none() {return;}
         state.lookup.cancel();
         #[cfg(feature="visual-checks")]
         { a.held=None; }
         a.status.clear();
         self.focus.focus(w,cx);
         cx.notify();
-        true
     }
 
     fn start_assist(&mut self,request:Request,w:&mut Window,cx:&mut Context<Self>) {
@@ -85,7 +84,7 @@ impl Desk {
         }
         if request==Request::Identify { d.titles=Titles::default(); }
         if request==Request::Identify && !d.policy.ai_ready {
-            a.status=crate::interface::translated!("검색 설정에서 {} 키를 등록하세요.",d.policy.ai);
+            a.status=interface::translated!("환경설정에서 {} API 키를 입력해주세요.",d.policy.ai);
             cx.notify();
             return;
         }
@@ -96,7 +95,6 @@ impl Desk {
         };
         a.running=Some(request);
         if request==Request::Identify {
-            a.status=interface::tr("해당 파일의 표지를 불러오고 있습니다…").into();
             let worker=cx.background_spawn(async move {
                 crate::publication::replace::check(&path,&stamp).ok()?;
                 let image=match change {
@@ -134,7 +132,6 @@ impl Desk {
             self.finish_assist(pending,Err(anyhow::anyhow!(interface::tr("표지를 읽을 수 없습니다."))),w,cx);
             return;
         }
-        v.assist.status=interface::translated!("{} 응답을 기다리고 있습니다…",pending.recipient);
         cx.notify();
         if self.automated {
             // The isolated UI fixture delivers a reply or cancellation in the next step.
@@ -172,7 +169,11 @@ impl Desk {
             match answer {
                 Ok(answer) if pending.task==Request::Identify=>{
                     state.explorer.titles=Titles::new(answer.candidates,answer.references);
-                    if self.menu==Menu::MetaSearch {state.dialog_query.focus_handle(cx).focus(w,cx);}
+                    if state.explorer.titles.is_empty() {
+                        a.status = interface::tr("선택할 수 있는 제목 후보가 없습니다.").into();
+                    } else if self.menu == Menu::MetaSearch {
+                        state.dialog_query.focus_handle(cx).focus(w,cx);
+                    }
                 }
                 Ok(answer)=>{
                     if let Request::Translate(lang)=pending.task && let Some(mut hit)=pending.original {
@@ -183,7 +184,7 @@ impl Desk {
                         a.translated=true;
                     }
                 }
-                Err(e)=>a.status=e.to_string(),
+                Err(e)=>a.status=interface::tr(&e.to_string()).to_owned(),
             }
         }
         cx.notify();
@@ -197,12 +198,5 @@ impl Desk {
 
     pub(super) fn translate_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.start_assist(Request::Translate(interface::LANGUAGES[interface::current()].0),w,cx);
-    }
-
-    pub(super) fn assistance(&self,v:&Session,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let cancel=button(outline(c).child(label("취소",12.,560.,c.muted)),"cancel-assist",c,cx,|s,w,cx|{s.end_assist(w,cx);});
-        row().gap(px(7.)).w_full().flex_none().child(line(v.assist.status.clone(),12.,590.,c.muted))
-            .child(grow()).child(cancel)
     }
 }

@@ -11,7 +11,7 @@ use std::{path::{Path,PathBuf}, time::Instant};
 #[derive(Clone, PartialEq, Debug)]
 struct Record {
     key: String,
-    values: [String;4],
+    values: Option<[String;4]>,
 }
 
 #[derive(Clone)]
@@ -21,11 +21,13 @@ pub(crate) struct Source {
 }
 
 fn record(db: &Connection, path: &Path) -> Result<Record> {
-    let key = file_key(db,path)?.context("등록된 도서가 아닙니다.")?;
+    let Some(key) = file_key(db, path)? else {
+        return Ok(Record { key: crate::shared::key(path)?, values: None });
+    };
     let values = db.query_row("SELECT CAST(coalesce(rating,'') AS TEXT),CAST(coalesce(rating_override,'') AS TEXT),
         CAST(coalesce(size,'') AS TEXT),CAST(coalesce(mtime,'') AS TEXT) FROM files WHERE path=?1",
         [&key], |r|Ok([r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?]))?;
-    Ok(Record { key, values })
+    Ok(Record { key, values: Some(values) })
 }
 
 impl Source {
@@ -33,8 +35,10 @@ impl Source {
         let file = identity(path)?.context("책 파일이 없습니다. 파일 위치를 확인해 주세요.")?;
         let db = if let Some(link) = link {
             let row = record(&link.read()?,path)?;
-            let text = if row.values[1].is_empty() { &row.values[0] } else { &row.values[1] };
-            let rating = text.parse::<f64>().unwrap_or_default();
+            let rating = row.values.as_ref().and_then(|values| {
+                let text = if values[1].is_empty() { &values[0] } else { &values[1] };
+                text.parse::<f64>().ok()
+            }).unwrap_or_default();
             ensure!((rating * 10.).round().clamp(0.,100.) as u8 == initial,
                 "다른 창에서 평점을 변경했습니다. F5로 다시 확인하세요.");
             Some(row)
@@ -66,6 +70,14 @@ impl Source {
             link.write(|tx|{
                 let current = record(tx,path)?;
                 ensure!(Some(&current) == self.db.as_ref(), "다른 창에서 도서 정보를 변경했습니다. F5로 다시 확인하세요.");
+                if current.values.is_none() {
+                    // Match the desktop app's first rating on an unlisted book. Opening
+                    // or cancelling the dialog never adds a file or a library root.
+                    let title = path.file_stem().and_then(|name| name.to_str()).context("파일 이름을 읽을 수 없습니다.")?;
+                    let ext = format!(".{}", publication::extension(path));
+                    tx.execute("INSERT INTO files(path,ext,title,size,mtime) VALUES(?1,?2,?3,?4,?5)",
+                        params![current.key, ext, title, self.file.size, self.file.modified_time()])?;
+                }
                 let changed = install()?;
                 let score = score.to_string();
                 let count = if let Some(file) = changed.as_ref() {
@@ -176,7 +188,12 @@ impl Desk {
         let generation = self.rating.generation;
         let link = self.lib.shared.clone();
         self.rating.error = None;
-        let task = cx.background_spawn(async move { Source::read(&path,link.as_ref(),initial) });
+        let registered = id < self.lib.registered().len();
+        let task = cx.background_spawn(async move {
+            let source = Source::read(&path, link.as_ref(), initial)?;
+            ensure!(!registered || source.db.as_ref().is_none_or(|row| row.values.is_some()), "등록된 도서가 아닙니다.");
+            Ok::<_, anyhow::Error>(source)
+        });
         cx.spawn(async move |view,cx| {
             let result = task.await;
             let _ = view.update(cx,|s,cx|{

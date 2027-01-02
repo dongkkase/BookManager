@@ -456,6 +456,77 @@ fn scan_private_copy_with_external_fixtures()->Result<()> {
     roundtrip(Some(&snapshot))
 }
 
+#[test]
+fn explicit_preview_refreshes_disk_metadata_but_only_indexes_registered_books() -> Result<()> {
+    let (f, dir) = setup(None)?;
+    let link = &f.link;
+    let root = dir.parent().unwrap().join("작업 폴더");
+    fs::create_dir(&root)?;
+    let outside = root.join("수신.epub");
+    let neighbor = root.join("이웃.epub");
+    let inside = dir.join("책장/한글.epub");
+    for path in [&outside, &neighbor] { fs::copy(&inside, path)?; }
+    let refresh = |paths| link.scan(Scope::Previews(paths), &Progress::for_window(false));
+    assert!(link.scan(Scope::Books(vec![outside.clone()]), &Progress::default()).is_err());
+    let report = refresh(vec![outside.clone(), outside.clone(), inside.clone()])?;
+    assert_eq!((report.processed, report.added, report.covers), (2, 1, 2));
+    let db = link.read()?;
+    let cached = |path: &Path| -> Result<Option<String>> {
+        Ok(db.query_row("SELECT thumb_path FROM files WHERE path=?1", [key(path)?], |r| r.get(0)).optional()?)
+    };
+    assert!(Path::new(&cached(&outside)?.unwrap()).is_file());
+    assert!(cached(&neighbor)?.is_none());
+    assert_eq!(db.query_row("SELECT count(*) FROM dup_target_index WHERE full_path=?1",
+        [key(&outside)?], |r| r.get::<_, i64>(0))?, 0);
+    let state = link.load()?;
+    assert!(state.lookup(&outside).is_none());
+    assert!(state.lookup(&inside).is_some());
+    assert_eq!(state.registered().len(), 1);
+    assert!(refresh(vec![link.0.source.join("library.db")]).is_err());
+    #[cfg(unix)]
+    {
+        let alias = root.join("alias.epub");
+        std::os::unix::fs::symlink(&neighbor, &alias)?;
+        assert!(refresh(vec![alias]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn metadata_slides_resolve_relocated_cached_and_custom_covers_only_under_thumbnails() -> Result<()> {
+    let (f, dir) = setup(None)?;
+    let link = &f.link;
+    let run = |metadata, force, progress: &Progress| link.scan(
+        Scope::Library { root: dir.clone(), metadata, priority: None, force }, progress,
+    );
+    run(false, false, &Progress::default())?;
+    let book = key(&dir.join("책장/한글.epub"))?;
+    let original: String = link.read()?.query_row("SELECT thumb_path FROM files WHERE path=?1", [&book], |r| r.get(0))?;
+    let folder = link.0.source.join("thumbnails");
+    let cover = fs::read(&original)?;
+    for (name, force) in [("표지.jpg", false), ("이전설치/thumbnails/표지.jpg", true)] {
+        fs::write(folder.join("표지.jpg"), &cover)?;
+        link.write(|db| {
+            db.execute("UPDATE files SET cover_override_path=?1,thumb_path='' WHERE path=?2", params![name, book])?;
+            Ok(())
+        })?;
+        let progress = Progress::for_window(false);
+        run(true, force, &progress)?;
+        let shown = progress.first_cover().expect("first usable cached cover");
+        assert!(shown.as_ref() == &cover);
+    }
+    let outside = dir.join("private.jpg");
+    fs::write(&outside, &cover)?;
+    link.write(|db| {
+        db.execute("UPDATE files SET cover_override_path=?1 WHERE path=?2", params![key(&outside)?, book])?;
+        Ok(())
+    })?;
+    let progress = Progress::for_window(false);
+    run(true, true, &progress)?;
+    assert!(progress.first_cover().is_none());
+    Ok(())
+}
+
 fn roundtrip(snapshot:Option<&Path>)->Result<()> {
     let (f,dir)=setup(snapshot)?;
     let lib=&f.link;
@@ -612,6 +683,196 @@ fn publish_results(snapshot:Option<&Path>)->Result<()> {
     lib.publish(&root,same,&Progress::default(),|_|Ok(()))?;
     assert_eq!(fs::read(&first)?,b"changed");
     assert_eq!(fs::read_dir(first.parent().unwrap())?.count(),2);
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn local_tree_rename_follows_the_root_and_keeps_the_previous_undo_scope() -> Result<()> {
+    use crate::files::engine::{Change, Plan, Version};
+    let temp = tempfile::tempdir()?;
+    let parent = temp.path().canonicalize()?;
+    let profile = parent.join("profile");
+    let old = parent.join("old");
+    let new = parent.join("new");
+    fs::create_dir(&old)?;
+    fs::write(old.join("a.txt"), b"book")?;
+    let progress = Progress::default();
+    for (from, to) in [(old.join("a.txt"), old.join("b.txt")), (old.clone(), new.clone())] {
+        let mut plan = Plan::new(vec![Change { version: Version::read(&from)?, from: from.clone(), to }]);
+        plan.selected_paths.insert(from);
+        change_local_paths(std::slice::from_ref(&old), &profile, &plan, None, &progress)?;
+    }
+    assert_eq!(fs::read(new.join("b.txt"))?, b"book");
+    assert!(undo_local_paths(&[], &profile).is_err());
+    for current in [&new, &old] {
+        let folders = std::slice::from_ref(current);
+        let (id, undo) = undo_local_paths(folders, &profile)?;
+        change_local_paths(folders, &profile, &Plan::new(undo), Some(&id), &progress)?;
+    }
+    assert_eq!(fs::read(old.join("a.txt"))?, b"book");
+    assert!(!new.exists());
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn disk_actions_without_a_shared_database_scope_undo_and_trash_to_the_selection() -> Result<()> {
+    use crate::files::{engine::{Change, Plan, Version}, removal::Batch};
+    let temp = tempfile::tempdir()?;
+    let parent = temp.path().canonicalize()?;
+    let profile = parent.join("profile");
+    let work = parent.join("수신");
+    let child = work.join("읽을 책");
+    fs::create_dir_all(&child)?;
+    let book = work.join("모험.txt");
+    let renamed = work.join("모험 01권.txt");
+    let neighbor = work.join("다른 책.txt");
+    fs::write(&book, b"one")?;
+    fs::write(&neighbor, b"two")?;
+    fs::write(child.join("inside.txt"), b"nested")?;
+    let mut plan = Plan::new(vec![Change {
+        from: book.clone(), to: renamed.clone(), version: Version::read(&book)?,
+    }]);
+    plan.selected_paths.insert(book.clone());
+    change_local_paths(&[], &profile, &plan, None, &Progress::default())?;
+    assert_eq!(fs::read(&renamed)?, b"one");
+    assert!(undo_local_paths(std::slice::from_ref(&work), &profile).is_err());
+    let (id, undo) = undo_local_paths(&[], &profile)?;
+    change_local_paths(&[], &profile, &Plan::new(undo), Some(&id), &Progress::default())?;
+    assert_eq!(fs::read(&book)?, b"one");
+    let bucket = parent.join("basket");
+    fs::create_dir(&bucket)?;
+    let mut batch = Batch::prepare(vec![book.clone(), child.clone(), child.join("inside.txt")], &Progress::default())?;
+    assert_eq!(batch.items.len(), 2);
+    for item in &mut batch.items { item.browsed = true; }
+    let (report, gone) = remove_local_paths(&[], &profile, batch, &Progress::default(), |item| {
+        Ok(fs::rename(&item.path, bucket.join(item.path.file_name().unwrap()))?)
+    })?;
+    assert_eq!(report.count, 2);
+    assert!(gone.includes(&book) && gone.includes(&child.join("inside.txt")));
+    assert_eq!(fs::read(bucket.join("읽을 책/inside.txt"))?, b"nested");
+    assert_eq!(fs::read(&neighbor)?, b"two");
+    assert!(pending_local_removals(&profile)?.is_none());
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn disk_selection_renames_and_moves_only_the_chosen_paths_and_undo_keeps_history_scoped() -> Result<()> {
+    use crate::files::{engine::{Change, Plan, Version}, movement::Draft};
+    let (f, library) = setup(None)?;
+    let parent = library.parent().unwrap();
+    let profile = parent.join("profile");
+    let work = parent.join("작업 폴더");
+    let folder = work.join("읽을 책");
+    fs::create_dir_all(&folder)?;
+    let book = work.join("모험 01권.epub");
+    let next = work.join("모험 02권.epub");
+    let destination = library.join("모험 01권.epub");
+    fs::copy("examples/books/02 바다를 걷는 시간.epub", &book)?;
+    let bytes = fs::read(&book)?;
+    let apply = |plan: &Plan| f.link.change_paths(&profile, plan, None, &Progress::default());
+    let undo = || -> Result<()> {
+        let (id, changes) = f.link.undo_paths(&profile)?;
+        let mut wrong = Plan::new(changes.clone());
+        wrong.rows[0].to = work.join("다른 이름.epub");
+        assert!(f.link.change_paths(&profile, &wrong, Some(&id), &Progress::default()).is_err());
+        f.link.change_paths(&profile, &Plan::new(changes), Some(&id), &Progress::default())?;
+        Ok(())
+    };
+    for (from, to) in [(&book, next.clone()), (&folder, work.join("읽은 책"))] {
+        let mut plan = Plan::new(vec![Change { from: from.clone(), to: to.clone(), version: Version::read(from)? }]);
+        assert!(apply(&plan).is_err());
+        plan.selected_paths.insert(work.clone());
+        assert!(apply(&plan).is_err());
+        plan.selected_paths.insert(from.clone());
+        apply(&plan)?;
+        assert!(to.exists() && !from.exists());
+        undo()?;
+        assert!(from.exists() && !to.exists());
+    }
+    let parent = library.join("책장");
+    let mut stale = Plan::new(vec![Change {
+        from: parent.clone(), to: library.join("새 이름"), version: Version::read(&parent)?,
+    }]);
+    stale.selected_paths.insert(parent.clone());
+    f.link.patch(|config| { config["libraries"] = json!([library, parent.join("빈 폴더")]); Ok(()) })?;
+    assert!(apply(&stale).is_err());
+    assert!(parent.join("빈 폴더").is_dir());
+    f.link.patch(|config| { config["libraries"] = json!([library]); Ok(()) })?;
+    let mut wrong = Plan::new(vec![Change { from: book.clone(), to: folder.join("임의.epub"), version: Version::read(&book)? }]);
+    wrong.selected_paths.insert(book.clone());
+    assert!(apply(&wrong).is_err());
+    let mut series = Draft::build(std::slice::from_ref(&book), None, false, &Progress::default())?.plan(false)?;
+    series.selected_paths.insert(book.clone());
+    apply(&series)?;
+    assert_eq!(fs::read(&series.rows[0].to)?, bytes);
+    let sorted = series.rows[0].to.parent().unwrap();
+    undo()?;
+    assert!(!sorted.exists());
+    fs::create_dir(sorted)?;
+    apply(&series)?;
+    undo()?;
+    assert!(sorted.is_dir());
+    let mut plan = Draft::build(std::slice::from_ref(&book), Some(library.clone()), false, &Progress::default())?.plan(true)?;
+    assert!(apply(&plan).is_err());
+    plan.selected_paths.insert(book.clone());
+    let result = apply(&plan)?;
+    assert!(!result.refresh_warning && !result.cleanup_warning);
+    let loaded = f.link.load()?;
+    let id = loaded.lookup(&destination).expect("imported file");
+    assert!(loaded.snapshot.as_ref().unwrap().cover(id).unwrap().is_file());
+    assert!(loaded.lookup(&library.join("노트.txt")).is_none());
+    assert_eq!(fs::read(&destination)?, bytes);
+    undo()?;
+    assert!(f.link.load()?.lookup(&destination).is_none());
+    assert_eq!(fs::read(&book)?, bytes);
+    assert!(!destination.exists());
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn disk_selection_rechecks_root_changes_protected_paths_and_replacement_before_trash() -> Result<()> {
+    use crate::files::removal::Batch;
+    let (f, library) = setup(None)?;
+    let parent = library.parent().unwrap();
+    let profile = parent.join("profile");
+    let work = parent.join("임시 작업");
+    let selected = work.join("읽을 책");
+    let file = work.join("첫 번째.txt");
+    fs::create_dir_all(&selected)?;
+    fs::write(&file, b"first")?;
+    let prepare = |path: &Path| -> Result<Batch> {
+        let mut batch = Batch::prepare(vec![path.to_owned()], &Progress::default())?;
+        assert_eq!(batch.items.len(), 1);
+        batch.items[0].browsed = true;
+        Ok(batch)
+    };
+    let reject = |batch| f.link.remove_paths(&profile, batch, &Progress::default(), |_| panic!("protected path"));
+    assert!(reject(Batch::prepare(vec![file.clone()], &Progress::default())?).is_err());
+    assert!(reject(prepare(&library)?).is_err());
+    assert!(reject(prepare(&profile)?).is_err());
+    let batch = prepare(&selected)?;
+    f.link.patch(|config| { config["libraries"] = json!([library, selected]); Ok(()) })?;
+    assert!(reject(batch).is_err());
+    assert!(reject(prepare(&work)?).is_err());
+    let stale = prepare(&file)?;
+    fs::rename(&file, work.join("first.old"))?;
+    fs::write(&file, b"replacement")?;
+    let (report, gone) = reject(stale)?;
+    assert_eq!(report.errors.len(), 1);
+    assert!(!gone.includes(&file));
+    assert_eq!(fs::read(&file)?, b"replacement");
+    f.link.patch(|config| { config["libraries"] = json!([library]); Ok(()) })?;
+    for path in [&file, &selected] {
+        let basket = profile.join(path.file_name().unwrap());
+        let (report, gone) = f.link.remove_paths(&profile, prepare(path)?, &Progress::default(),
+            |item| Ok(fs::rename(&item.path, &basket)?))?;
+        assert_eq!(report.count, 1);
+        assert!(gone.includes(path) && !path.exists() && basket.exists());
+    }
     Ok(())
 }
 

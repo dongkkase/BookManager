@@ -43,6 +43,6 @@ impl Desk {
             _=>"자료에 등록",
         };
         Some(overlay.child(center().absolute().left(px(14.)).top(px(120.)).px(px(15.)).h(px(36.))
-            .rounded(px(8.)).bg(rgb(c.good)).child(label(text,13.,620.,0xffffff))))
+            .rounded(px(8.)).bg(rgb(c.good)).child(label(text,13.,620.,c.button))))
     }
 }

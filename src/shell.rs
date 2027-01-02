@@ -1032,16 +1032,33 @@ impl Desk {
         }
         track
     }
-    // An occluding panel owns pointer motion even while the mouse is held.
-    // Only forward drags originating in these panels to the window handler.
+    // Once a thumb has been grabbed, occluding dialogs and pinned rows must not
+    // intercept its movement. Handle it once even if down and move share a frame.
+    pub(crate) fn scroll_thumb_events(&self, root: Stateful<Div>, cx: &Context<Self>) -> Stateful<Div> {
+        let listener = cx.listener(|s, event: &MouseMoveEvent, _, cx| {
+            if let Some(drag) = s.drag && s.drag_scroll_thumb(drag, f32::from(event.position.y)) {
+                cx.notify();
+                cx.stop_propagation();
+            }
+        });
+        root.child(canvas(|_, _, _| (), move |_, _, w, _| {
+            w.on_mouse_event(move |event: &MouseMoveEvent, phase, w, cx| {
+                if phase == DispatchPhase::Capture && event.pressed_button == Some(MouseButton::Left) {
+                    listener(event, w, cx);
+                }
+            });
+        }).absolute().size_0())
+    }
+
     pub(crate) fn drag_in_panel(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.drag, Some(Drag::OmittedThumb(..) | Drag::Shortcut { .. } | Drag::LayoutColumn { .. } | Drag::LayoutThumb(_) | Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::WriterNote(..) | Drag::WriterVoice(..) | Drag::HistoryThumb(_) | Drag::DialogThumb(..) | Drag::TagThumb(..) | Drag::NotesThumb(_) | Drag::DailyThumb(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
-            Drag::PreferenceSlider(_) | Drag::PreferenceRules(..) | Drag::AuthorBiography(..) | Drag::MetadataField(..) | Drag::AppearanceSlider(..) | Drag::AppearanceThumb(_) |
-            Drag::Horizontal(Strip::Pages | Strip::Sections | Strip::Topics | Strip::Support, ..) | Drag::GuideThumb(_) | Drag::PreferenceThumb(_) | Drag::PreferencePagesThumb(_))) {
+        if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. } | Drag::EpubQuality(..)
+            | Drag::WriterStyle(..) | Drag::WriterNote(..) | Drag::WriterVoice(..) | Drag::SearchResultsSize(..)
+            | Drag::PreferenceSlider(_) | Drag::PreferenceRules(..) | Drag::AuthorBiography(..) | Drag::MetadataField(..)
+            | Drag::AppearanceSlider(..) | Drag::RenameWidth(..)
+            | Drag::Horizontal(Strip::Pages | Strip::Sections | Strip::Topics | Strip::Support | Strip::RenamePreview, ..))) {
             self.dragging(e, w, cx);
         }
     }
-
     pub fn dragging(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
         if self.organizer_motion(e,cx) || self.pointer_motion(e,w,cx) {return;}
         if self.work.tab == work::Tab::Organizer && e.pressed_button.is_none() { self.organizer_pointer(e.position,w,cx); }
@@ -1056,8 +1073,6 @@ impl Desk {
         let x = f32::from(e.position.x);
         let y = f32::from(e.position.y);
         match drag {
-            Drag::OmittedThumb(grab, slot) => self.drag_omitted(slot, y, grab),
-            Drag::ServiceLogThumb(grab) => self.drag_service_log(y, grab),
             Drag::Mini(id,bounds,_)=>self.preview_mini(id,bounds,e.position.x),
             Drag::ToolHeight(start,height)=>self.resize_tool_height(height+y-start),
             Drag::RenameWidth(slot,start,width)=>self.files.resize(slot,width+x-start),
@@ -1101,70 +1116,86 @@ impl Desk {
             Drag::AuthorBiography(start, height) => self.resize_biography(height + y - start, cx),
             Drag::MetadataField(key, bulk, start, height) => self.resize_metadata_field(key, bulk, height + y - start, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
-            Drag::AuthorDirectoryThumb(grab) | Drag::HistoryThumb(grab) | Drag::DialogThumb(grab, _) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::DayThumb(grab) | Drag::PassageThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab, _) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
-                let scroll = match drag {
-                    Drag::DialogThumb(_, index @ 94..=96) if self.menu == Menu::MetaFilters =>
-                        self.metadata_term_scroll(index - 94),
-                    Drag::DialogThumb(_, 30) => self.keys.select_scroll.clone(),
-                    Drag::DialogThumb(_, 97) => self.preference_choice_scroll(),
-                    Drag::DialogThumb(_, index @ 94..=96) => self.preference_term_scroll(index - 94),
-                    Drag::DialogThumb(_, 90) => self.keys.inner.clone(),
-                    Drag::DialogThumb(_, 77) if self.menu == Menu::Rename => self.files.rename_scroll(),
-                    Drag::DialogThumb(_, 77) if self.menu == Menu::Address => self.navigation.address.scroll.clone(),
-                    Drag::DialogThumb(..) if self.menu == Menu::MoveFiles =>
-                        self.move_preview_scroll().unwrap_or_else(|| self.keys.scroll.clone()),
-                    Drag::DialogThumb(..) => self.keys.scroll.clone(),
-                    Drag::HomeThumb(_) => self.home_scroll.clone(),
-                    Drag::DayThumb(_) => self.day_scroll.clone(),
-                    Drag::PassageThumb(_) => self.notebook.quote_scroll.clone(),
-                    Drag::LibraryThumb(_) => self.libs_scroll.clone(),
-                    Drag::CommandThumb(_) => self.command_scroll(),
-                    Drag::LayoutThumb(_) => self.keys.inner.clone(),
-                    Drag::SidebarThumb(_) => self.sidebar_scroll.clone(),
-                    Drag::GridThumb(_) => self.grid_scroll.0.borrow().base_handle.clone(),
-                    Drag::DetailThumb(_) => self.detail_scroll.clone(),
-                    Drag::ReleaseThumb(_) => self.release_scroll(),
-                    Drag::VersionThumb(_) => self.version_scroll(),
-                    Drag::MetadataThumb(_, false) => self.metadata_scroll(),
-                    Drag::MetadataThumb(_, true) => self.metadata_tree_scroll(),
-                    Drag::ArchiveThumb(_, index) => self.archive_scroll(index),
-                    Drag::CatalogThumb(_) => self.keys.catalog_scroll.clone(),
-                    Drag::WelcomeThumb(_) => self.welcome_scroll().clone(),
-                    Drag::CleanerThumb(_, index) => self.cleaner_scroll(index).clone(),
-                    Drag::ToolThumb(_, index) => self.tool_scroll(index),
-                    Drag::DailyThumb(_, index) => self.recommendation_scroll(index),
-                    Drag::TagThumb(_, index) => self.find.tags.scroll[index].clone(),
-                    Drag::HistoryThumb(_) => self.keys.scroll.clone(),
-                    Drag::NotesThumb(_) => self.notebook.scroll.clone(),
-                    Drag::AuthorDirectoryThumb(_) => self.author_directory_scroll(),
-                    Drag::SearchResultsThumb(_, preview) => self.metadata_results_scroll(preview),
-                    Drag::GuideThumb(_)=>self.guide_scroll(),
-                    Drag::PreferenceThumb(_)=>self.preference_scroll(false),
-                    Drag::PreferencePagesThumb(_)=>self.preference_scroll(true),
-                    Drag::ResultThumb(_)=>self.result_scroll(),
-                    Drag::AppearanceThumb(_) => self.appearance.scroll.clone(),
-                    Drag::WriterToolbarThumb(_) => self.writer_toolbar_scroll(),
-                    _ => self.tree_scroll.0.borrow().base_handle.clone(),
-                };
-                let mut height = f32::from(scroll.bounds().size.height);
-                if matches!(drag, Drag::GridThumb(_)) && self.browser.shelf_view() == View::Table {
-                    height += columns::table::header_height() - 1.;
-                } else if matches!(drag, Drag::DialogThumb(_, 77)) && self.menu == Menu::MoveFiles {
-                    height += self.move_preview_header();
-                } else if matches!(drag, Drag::DialogThumb(_, 77)) && self.menu == Menu::Rename {
-                    height += self.rename_preview_header();
-                } else if matches!(drag, Drag::ArchiveThumb(_, 19)) {
-                    height += self.organizer_header_height();
-                } else if let Drag::ArchiveThumb(_, index @ 20..=21) = drag {
-                    height = height.max(f32::from(self.renamer_strip(index == 21).bounds().size.height));
-                }
-                let (_, h) = thumb_metrics(scroll.offset().y, height, f32::from(scroll.max_offset().y).max(0.));
-                let pct =
-                    ((y - grab - 2. - f32::from(scroll.bounds().origin.y)) / (height - h - 4.).max(1.)).clamp(0., 1.);
-                let max = scroll.max_offset().y;
-                scroll.set_offset(point(scroll.offset().x, -max * pct));
-            }
+            _ => { self.drag_scroll_thumb(drag, y); }
         }
         cx.notify();
+    }
+
+    fn drag_scroll_thumb(&mut self, drag: Drag, y: f32) -> bool {
+        let (grab, scroll) = match drag {
+            Drag::OmittedThumb(grab, slot) => {
+                self.drag_omitted(slot, y, grab);
+                return true;
+            }
+            Drag::ServiceLogThumb(grab) => {
+                self.drag_service_log(y, grab);
+                return true;
+            }
+            Drag::DialogThumb(grab, index) => {
+                let scroll = match index {
+                    94..=96 if self.menu == Menu::MetaFilters => self.metadata_term_scroll(index - 94),
+                    30 => self.keys.select_scroll.clone(),
+                    97 => self.preference_choice_scroll(),
+                    94..=96 => self.preference_term_scroll(index - 94),
+                    90 => self.keys.inner.clone(),
+                    77 if self.menu == Menu::Rename => self.files.rename_scroll(),
+                    77 if self.menu == Menu::Address => self.navigation.address.scroll.clone(),
+                    _ if self.menu == Menu::MoveFiles =>
+                        self.move_preview_scroll().unwrap_or_else(|| self.keys.scroll.clone()),
+                    _ => self.keys.scroll.clone(),
+                };
+                (grab, scroll)
+            }
+            Drag::HomeThumb(grab) => (grab, self.home_scroll.clone()),
+            Drag::DayThumb(grab) => (grab, self.day_scroll.clone()),
+            Drag::PassageThumb(grab) => (grab, self.notebook.quote_scroll.clone()),
+            Drag::LibraryThumb(grab) => (grab, self.libs_scroll.clone()),
+            Drag::CommandThumb(grab) => (grab, self.command_scroll()),
+            Drag::LayoutThumb(grab) => (grab, self.keys.inner.clone()),
+            Drag::SidebarThumb(grab) => (grab, self.sidebar_scroll.clone()),
+            Drag::GridThumb(grab) => (grab, self.grid_scroll.0.borrow().base_handle.clone()),
+            Drag::DetailThumb(grab) => (grab, self.detail_scroll.clone()),
+            Drag::ReleaseThumb(grab) => (grab, self.release_scroll()),
+            Drag::VersionThumb(grab) => (grab, self.version_scroll()),
+            Drag::MetadataThumb(grab, false) => (grab, self.metadata_scroll()),
+            Drag::MetadataThumb(grab, true) => (grab, self.metadata_tree_scroll()),
+            Drag::ArchiveThumb(grab, index) => (grab, self.archive_scroll(index)),
+            Drag::CatalogThumb(grab) => (grab, self.keys.catalog_scroll.clone()),
+            Drag::WelcomeThumb(grab) => (grab, self.welcome_scroll().clone()),
+            Drag::CleanerThumb(grab, index) => (grab, self.cleaner_scroll(index).clone()),
+            Drag::ToolThumb(grab, index) => (grab, self.tool_scroll(index)),
+            Drag::DailyThumb(grab, index) => (grab, self.recommendation_scroll(index)),
+            Drag::TagThumb(grab, index) => (grab, self.find.tags.scroll[index].clone()),
+            Drag::HistoryThumb(grab) => (grab, self.query_scroll().clone()),
+            Drag::NotesThumb(grab) => (grab, self.notebook.scroll.clone()),
+            Drag::AuthorDirectoryThumb(grab) => (grab, self.author_directory_scroll()),
+            Drag::SearchResultsThumb(grab, preview) => (grab, self.metadata_results_scroll(preview)),
+            Drag::GuideThumb(grab) => (grab, self.guide_scroll()),
+            Drag::PreferenceThumb(grab) => (grab, self.preference_scroll(false)),
+            Drag::PreferencePagesThumb(grab) => (grab, self.preference_scroll(true)),
+            Drag::ResultThumb(grab) => (grab, self.result_scroll()),
+            Drag::AppearanceThumb(grab) => (grab, self.appearance.scroll.clone()),
+            Drag::WriterToolbarThumb(grab) => (grab, self.writer_toolbar_scroll()),
+            Drag::TreeThumb(grab) => (grab, self.tree_scroll.0.borrow().base_handle.clone()),
+            _ => return false,
+        };
+        let mut height = f32::from(scroll.bounds().size.height);
+        if matches!(drag, Drag::GridThumb(_)) && self.browser.shelf_view() == View::Table {
+            height += columns::table::header_height() - 1.;
+        } else if matches!(drag, Drag::DialogThumb(_, 77)) && self.menu == Menu::MoveFiles {
+            height += self.move_preview_header();
+        } else if matches!(drag, Drag::DialogThumb(_, 77)) && self.menu == Menu::Rename {
+            height += self.rename_preview_header();
+        } else if matches!(drag, Drag::ArchiveThumb(_, 19)) {
+            height += self.organizer_header_height();
+        } else if let Drag::ArchiveThumb(_, index @ 20..=21) = drag {
+            height = height.max(f32::from(self.renamer_strip(index == 21).bounds().size.height));
+        }
+        let (_, h) = thumb_metrics(scroll.offset().y, height, f32::from(scroll.max_offset().y).max(0.));
+        let pct =
+            ((y - grab - 2. - f32::from(scroll.bounds().origin.y)) / (height - h - 4.).max(1.)).clamp(0., 1.);
+        let max = scroll.max_offset().y;
+        scroll.set_offset(point(scroll.offset().x, -max * pct));
+        true
     }
 }

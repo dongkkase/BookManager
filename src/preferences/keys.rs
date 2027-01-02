@@ -160,6 +160,15 @@ impl Desk {
 
     pub(super) fn preference_command(&mut self,k:&str,shift:bool,cmd:bool,w:&mut Window,cx:&mut Context<Self>){
         if self.prefs.question.is_some() || self.prefs.guiding_library() && self.prefs.saving {return;}
+        if let Some(yes) = self.prefs.restart_choice {
+            match k {
+                "escape" => self.answer_restart(false, w, cx),
+                "tab" | "left" | "right" => self.prefs.restart_choice = Some(!yes),
+                "enter" | "space" => self.answer_restart(yes, w, cx),
+                _ => {}
+            }
+            return;
+        }
         if self.service_dialog_key(k,shift,w,cx) {return;}
         if let Some(yes)=self.prefs.speech.confirm {
             match k {

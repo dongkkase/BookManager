@@ -161,13 +161,16 @@ impl Dialog {
         (self.selected,self.summary)=plan.selected(&self.excluded);
         self.large=false;
     }
+    fn reset_destination(&mut self) {
+        self.destination = Destination::default();
+        self.dest_row = 0;
+        self.large = false;
+    }
     fn choose(&mut self,device:Option<Device>,server:Option<&Direct>) {
         if self.sending || self.job.is_some(){return;}
-        self.destination=Destination::default();
-        self.dest_row = 0;
+        self.reset_destination();
         self.close_picker();
         self.device=device;
-        self.large=false;
         if let (Some(server),Some(device))=(server,&self.device){
             self.destination.ask(server,device,None);
         }
@@ -185,14 +188,26 @@ impl Dialog {
         self.picker.as_ref().is_some_and(|p| p.motion.running())
     }
 
-    pub(super) fn sync_devices(&mut self, before: &[Device], devices: &[Device]) {
+    pub(super) fn suspend_destination(&mut self) {
+        self.picker = None;
+        if !self.sending && self.job.is_none() { self.reset_destination(); }
+    }
+
+    pub(super) fn sync_devices(&mut self, before: &[Device], devices: &[Device], reconnected: Option<&Direct>) {
         // A row must still point to the same device when the click is released.
         if self.picker.is_some() && (before.len() != devices.len()
             || before.iter().zip(devices).any(|(a, b)| a.name != b.name || !a.same(b))) {
             self.picker = None;
         }
-        if self.device.as_ref().is_some_and(|v|!devices.iter().any(|d|d.same(v))){
-            self.choose(None,None);
+        if self.sending || self.job.is_some() { return; }
+        if let Some(selected) = &self.device {
+            let current = devices.iter().find(|d| d.same(selected));
+            if current.is_none() || reconnected.is_some() {
+                // Only a new root response for the same registration can restore the destination.
+                self.choose(current.cloned(), reconnected);
+            } else if let Some(current) = current && current.name != selected.name {
+                self.device = Some(current.clone());
+            }
         }
     }
     pub(super) fn poll(&mut self)->bool {
@@ -203,11 +218,12 @@ impl Dialog {
         true
     }
 
-    fn block(&self,on:bool)->Option<&'static str> {
+    fn block(&self, panel: &Panel)->Option<&'static str> {
         if self.scanning {return Some("하위 폴더·파일·메타데이터·표지를 검사하는 중…");}
         if self.sending {return Some("전송을 요청하는 중입니다.");}
         if self.job.is_some(){return Some("전송을 요청했습니다.");}
-        if !on {return Some("공유 서버 탭에서 리디브 연동을 켜고 기기를 등록해 주세요.");}
+        if panel.status_failed { return Some(STATUS_FAILED); }
+        if !panel.running() {return Some("공유 서버 탭에서 리디브 연동을 켜고 기기를 등록해 주세요.");}
         if self.device.is_none(){return Some("받을 기기를 선택하세요");}
         if self.destination.request.is_some(){return Some("보관함을 불러오는 중…");}
         if !self.destination.ready(){return Some("저장할 폴더를 선택해 주세요.");}
@@ -243,7 +259,7 @@ impl Desk {
             self.workspace.readive_device = Some(current.id.clone());
             self.workspace.changed = true;
         }
-        dialog.choose(device.cloned(),d.server.as_deref());
+        dialog.choose(device.cloned(), d.server.as_deref().filter(|_| !d.status_failed));
         dialog.close_focus.focus(w, cx);
         d.shipment = Some(dialog);
         self.work.share.hover = style::ButtonHover::default();
@@ -312,6 +328,7 @@ impl Desk {
 
     fn pick_device(&mut self,id:&str) {
         let d=&mut self.work.share.direct;
+        if d.status_failed { return; }
         let device=d.devices.iter().find(|v|v.id==id).cloned();
         if let Some(dialog) = &mut d.shipment && !dialog.sending && dialog.job.is_none() {
             if let Some(peer) = &device && self.workspace.readive_device.as_ref() != Some(&peer.id) {
@@ -325,6 +342,7 @@ impl Desk {
 
     fn browse_device(&mut self,op:&str,index:Option<usize>){
         let d=&mut self.work.share.direct;
+        if d.status_failed { return; }
         let (Some(server),Some(dialog))=(&d.server,&mut d.shipment) else{return;};
         let Some(device)=&dialog.device else{return;};
         let dest=&mut dialog.destination;
@@ -352,8 +370,8 @@ impl Desk {
     fn enqueue_delivery(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let d=&mut self.work.share.direct;
         let Some(server)=d.server.clone() else{return;};
+        if d.shipment.as_ref().is_none_or(|t| t.block(d).is_some()) { return; }
         let Some(dialog)=&mut d.shipment else{return;};
-        if dialog.block(server.running()).is_some(){return;}
         let (Some(device),Some(dest),Some(plan))=(dialog.device.clone(),dialog.destination.selection(),dialog.plan.clone()) else{return;};
         dialog.sending=true;
         dialog.error=None;

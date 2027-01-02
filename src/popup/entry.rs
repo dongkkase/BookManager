@@ -15,8 +15,8 @@ impl Desk {
         let (bg, border, ink) = match kind {
             FolderAction::Normal => (mix(c.soft, c.hover, hover), mix(c.line, c.edge, hover), c.ink),
             FolderAction::Primary => {
-                let fill = mix(c.accent, c.ink, 0.14 * hover);
-                (fill, fill, mix(c.button, c.ink, hover))
+                let fill = c.primary_fill(hover);
+                (fill, fill, c.button)
             }
             FolderAction::Danger => (mix(c.card, c.danger, 0.11), mix(c.edge, c.danger, hover), c.danger),
         };

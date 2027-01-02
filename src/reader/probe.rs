@@ -35,6 +35,11 @@ impl Check {
     }
 
     fn pending_content(&self, reader: &Reader) -> bool {
+        // A page-turn hint can expire between two otherwise identical
+        // renderer checks. The notice timer schedules a redraw on dismissal.
+        if self.stage.starts_with("snapshot-") && reader.notice.is_some() {
+            return true;
+        }
         // Space can start loading an illustration after the first layout.
         if reader.initial_render.is_some() || reader.interaction.photo.as_ref().is_some_and(|p| p.picture.is_none()) {
             return true;
@@ -112,7 +117,7 @@ impl Reader {
                 let button = self.controls.current(w).is_some_and(|(id, _)| matches!(id,
                     "dismiss" | "close-editor" | "lookup-go" | "help" | "help-tab" | "find" | "nav-tab" | "nav-entry" | "remove" | "mark" | "close-panel" | "setting-mode" | "background-kind" | "background" | "theme" | "turn" | "paper-select"
                     | "paper" | "font-select" | "typeface" | "reset-zoom" | "settings" | "bookmark" | "bookmark-menu" | "remove-bookmark" | "comic-single" | "zoom-menu" | "collapse"
-                    | "epub-link" | "epub-site" | "epub-toggle" | "epub-sound"
+                    | "epub-link" | "epub-site" | "epub-toggle" | "epub-sound" | "site-open" | "site-cancel"
                     | "epub-audio" | "cue-play" | "cue-pick" | "cue-auto" | "cue-mute" | "audio-close"
                     | "epub-illustration" | "epub-photo-close" | "epub-photo-fit" | "epub-photo-minus" | "epub-photo-plus"
                     | "role-field" | "role-adv" | "role-on" | "role-clear" | "style-reset" | "effects" | "fx-soften"
@@ -794,10 +799,10 @@ impl Reader {
         cx.on_next_frame(w,move |_,w,cx|{
             cx.on_next_frame(w,move |s,w,cx|{
                 // A keyboard activation may queue a page, start a thumbnail
-                // transition or focus a voice after the first layout.
+                // transition or focus a dialog after the first layout.
                 let focusing_voice = s.voice.focus_selected && s.panel == Panel::Speech && s.voice.sheet == voice::Sheet::Voices;
                 let transitioning = s.check.as_ref().is_some_and(|check| check.transitioning(s, cx) || check.pending_content(s));
-                if !failed && (!s.ready(s.page) || s.follow_hit.is_some() || focusing_voice || transitioning)
+                if !failed && (!s.ready(s.page) || s.follow_hit.is_some() || focusing_voice || s.site_needs_focus(w) || transitioning)
                     && let Some(check) = s.check.as_mut() {
                     check.waiting = false;
                     cx.notify();

@@ -4,6 +4,7 @@ use super::*;
 use crate::{files::engine::{Change,Plan,Remap},work::Progress};
 
 mod removal;
+pub(crate) use removal::{pending_local_removals, remove_local_paths};
 mod names;
 mod moves;
 mod outputs;
@@ -29,7 +30,7 @@ pub(super) fn attach(db:&Connection,alias:&str,path:&Path)->Result<bool> {
 struct Database {
     db:Connection,
     columns:Vec<(&'static str,&'static str)>,
-    _reader:fs::File,
+    _reader:ReaderEdit,
     _paths:fs::File,
 }
 
@@ -39,11 +40,17 @@ impl Database {
     }
 
     fn for_changes(link: Option<&Shared>, root: &Path) -> Result<Self> {
+        Self::with_access(link, root, None)
+    }
+
+    fn with_access(link: Option<&Shared>, root: &Path, edit: Option<ReaderEdit>) -> Result<Self> {
         profile::ensure_private(root)?;
         let guard=profile::open_private(&root.join(".changes-lock"))?;
         guard.try_lock().context("다른 창에서 파일을 변경하는 중입니다.")?;
-        let reader=profile::open_private(&root.join(".annotations-lock"))?;
-        reader.try_lock().context("열린 뷰어를 닫고 다시 시도하세요.")?;
+        let reader = match edit {
+            Some(reader) => { ensure!(reader.root() == root, "서재 경로를 다시 확인하세요."); reader }
+            None => ReaderEdit::all(root)?,
+        };
         let db = match link {
             Some(link) => link.connect(true)?,
             None => {
@@ -294,7 +301,7 @@ pub(crate) fn undo_local_paths(folders: &[PathBuf], root: &Path) -> Result<(Stri
 
 pub(crate) fn change_local_paths(folders: &[PathBuf], root: &Path, plan: &Plan, undo: Option<&str>,
     progress: &Progress) -> Result<Remap> {
-    ensure!(undo.is_some() || (plan.target.is_some() && !plan.selected_folders.is_empty()),
+    ensure!(undo.is_some() || !plan.selected_paths.is_empty() || (plan.target.is_some() && !plan.selected_folders.is_empty()),
         "이동할 폴더를 확인하세요.");
     apply_changes(None, folders, root, plan, undo, progress)
 }
@@ -331,7 +338,7 @@ fn apply_changes(link: Option<&Shared>, folders: &[PathBuf], root: &Path, plan: 
     };
     let scope = moves::Scope::resolve(&connection.db, &source, plan, undo, &registered, &protected)?;
     let mut prepared = crate::files::copy::Prepared::folders(plan, &scope.destinations, &protected)?;
-    plan.validate(&scope.allowed, &protected, progress)?;
+    plan.validate_selection(&scope.allowed, &scope.selected, &protected, progress)?;
     prepared.copy_files(plan,progress,false)?;
     if let Some(target)=&plan.target {
         config["last_library_move_target"]=Value::String(key(target)?);
@@ -351,6 +358,13 @@ fn apply_changes(link: Option<&Shared>, folders: &[PathBuf], root: &Path, plan: 
         }
         tx.execute("DELETE FROM history.operations WHERE id=?1",[id])?;
     } else {
+        // Local history is keyed by the connected folders. After a root rename
+        // look up this operation under the new path, and older ones after undo.
+        let source = if link.is_none() && plan.rows.iter().any(|row| row.version.folder) {
+            let mut next = folders.to_vec();
+            for path in &mut next { map.update(path); }
+            local_source(&next)?
+        } else { source };
         tx.execute("INSERT INTO history.operations(id,source,changes) VALUES(?1,?2,?3)",
             params![plan.id,source,serde_json::to_vec(&prepared.destination(plan))?])?;
         if plan.rows.iter().any(|row| row.version.folder) {
@@ -398,6 +412,19 @@ fn trim_moved(link: Option<&Shared>, db: &Connection, plan: &Plan, roots: &[Path
     cleanup: &[PathBuf]) -> Result<()> {
     use std::collections::HashSet;
     let cfg = link.map(Shared::settings).transpose()?;
+    let mut allowed = roots.iter().chain(external).map(|path| snapshot::key(path)).collect::<HashSet<_>>();
+    if plan.target.is_none() && !external.is_empty() {
+        // Undo of series sorting may leave a directory we created beside a
+        // disk-only file. Only its exact series directory is eligible, and
+        // only if it also occurs in the recorded list of created directories.
+        let approved = external.iter().collect::<HashSet<_>>();
+        for row in &plan.rows {
+            if !row.version.folder && approved.contains(&row.to) && let Some(parent) = row.to.parent() {
+                let series = parent.join(crate::files::movement::series(&row.to));
+                if row.from.parent() == Some(series.as_path()) { allowed.insert(snapshot::key(&series)); }
+            }
+        }
+    }
     let paths=plan.rows.iter().flat_map(|row|row.from.ancestors().skip(1))
         .map(snapshot::key).collect::<HashSet<_>>();
     let mut directories=cleanup.iter().filter(|p|paths.contains(&snapshot::key(p)))
@@ -413,7 +440,7 @@ fn trim_moved(link: Option<&Shared>, db: &Connection, plan: &Plan, roots: &[Path
         let mut changed=Vec::new();
         for folder in directories {
             let path=snapshot::key(folder);
-            if pins.contains(&path) || !roots.iter().chain(external).any(|r|path.starts_with(snapshot::key(r)))
+            if pins.contains(&path) || !path.ancestors().any(|parent| allowed.contains(parent))
                 || roots.iter().any(|r|snapshot::key(r).starts_with(&path))
                 || folder.is_symlink() || !folder.is_dir() || crate::files::engine::check_parent(folder).is_err() {
                 continue;

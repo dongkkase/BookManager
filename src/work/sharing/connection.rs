@@ -6,6 +6,8 @@ mod view;
 mod address;
 mod delivery;
 
+const STATUS_FAILED: &str = "리디브 연동 상태를 확인하지 못했습니다.";
+
 enum ResumeRow {
     Device(String),
     Transfer(String),
@@ -22,6 +24,7 @@ pub(super) struct Panel {
     help:bool,
     qr:Option<(crate::art::Picture,f32)>,
     server:Option<Arc<Direct>>,
+    status_failed: bool,
     devices:Vec<Device>,
     jobs:Vec<crate::sharing::direct::Progress>,
     history_open: bool,
@@ -47,7 +50,7 @@ impl Panel {
             cx.observe(&field,|_,_,cx|cx.notify()).detach();
             field
         });
-        Self{open:false,busy:false,fields,base:None,choices:vec![],manual:false,picker:address::Picker::new(cx),
+        Self{open:false,busy:false,fields,base:None,choices:vec![],manual:false,picker:address::Picker::new(cx),status_failed:false,
             help:false,qr:None,server:None,devices:vec![],jobs:vec![],history_open:false,history_scroll:ScrollHandle::new(),libraries:ScrollHandle::new(),shipment:None,attention:None,error:None,confirm:None,
             resume_row: None, row_anchor: cx.focus_handle(), prompt:None,approval:None,scroll:ScrollHandle::new(),watcher:0,refresh_after_clear:false}
     }
@@ -124,8 +127,32 @@ impl Panel {
         self.jobs = jobs;
     }
 
+    fn status_lost(&mut self) -> bool {
+        if self.status_failed { return false; }
+        self.status_failed = true;
+        self.confirm = None;
+        if let Some(t) = &mut self.shipment { t.suspend_destination(); }
+        true
+    }
+
+    fn update_status(&mut self, devices: Vec<Device>, jobs: Vec<crate::sharing::direct::Progress>) -> bool {
+        let recovered = std::mem::take(&mut self.status_failed);
+        if !recovered && self.devices == devices && self.jobs == jobs { return false; }
+        if let Some(t) = &mut self.shipment {
+            t.sync_devices(&self.devices, &devices, self.server.as_deref().filter(|_| recovered));
+        }
+        self.devices = devices;
+        self.set_jobs(jobs);
+        true
+    }
+
     fn clear(&mut self) {
         self.watcher+=1;
+        if std::mem::take(&mut self.status_failed) {
+            self.devices.clear();
+            self.set_jobs(vec![]);
+            self.base = None;
+        }
         self.refresh_after_clear=false;
         self.approval = None;
         self.prompt=None;
@@ -202,8 +229,7 @@ impl Desk {
                             #[cfg(feature="visual-checks")]
                             d.choices.push(Network::isolated());
                         }
-                        d.devices=status.devices;
-                        d.set_jobs(status.jobs);
+                        d.update_status(status.devices, status.jobs);
                         let settings=status.settings;
                         if d.server.is_none() {
                             d.manual=false;
@@ -215,6 +241,7 @@ impl Desk {
                         d.base=Some(settings);
                         if d.attention.is_some() { d.attention = Some(Instant::now()); }
                     }
+                    Err(_) if d.running() => { d.status_lost(); }
                     Err(_)=>{
                         d.base=None;
                         d.devices.clear();
@@ -232,16 +259,18 @@ impl Desk {
         d.dismiss();
         d.error=None;
         if let Some(server)=d.server.take() {
+            let reload = d.status_failed;
             d.clear();
             d.busy=true;
             let task=cx.background_spawn(async move {server.stop()});
-            cx.spawn(async move|s,cx|{
+            cx.spawn_in(w,async move|s,cx|{
                 let result=task.await;
-                let _=s.update(cx,|s,cx|{
+                let _=s.update_in(cx,|s,w,cx|{
                     let m=&mut s.work.share;
                     m.direct.busy=false;
                     if result.is_ok() {m.note("리디브 연동을 껐습니다.".into(),false);}
                     else {m.direct.fail("리디브 연결 종료를 확인하지 못했습니다.");}
+                    if reload && result.is_ok() { s.refresh_direct(w, cx); }
                     cx.notify();
                 });
             }).detach();
@@ -345,22 +374,17 @@ impl Desk {
                 if !load {continue;}
                 let refreshed=cx.background_executor().spawn(async move {
                     let server=weak.upgrade()?;
-                    Some(server.devices().and_then(|devices|Ok((devices,server.history()?))))
+                    Some(server.status())
                 }).await;
                 let Some(refreshed)=refreshed else{break;};
                 let _=s.update(cx,|s,cx|{
                     let d=&mut s.work.share.direct;
                     if d.watcher!=token || d.busy {return;}
-                    match refreshed {
-                        Ok((devices,jobs)) if devices!=d.devices || jobs!=d.jobs=>{
-                            if let Some(dialog) = &mut d.shipment { dialog.sync_devices(&d.devices, &devices); }
-                            d.devices=devices;
-                            d.set_jobs(jobs);
-                            cx.notify();
-                        }
-                        Err(_) if d.error.is_none()=>{d.fail("기기 목록을 갱신하지 못했습니다.");cx.notify();}
-                        _=>{}
-                    }
+                    let changed = match refreshed {
+                        Ok((devices, jobs)) => d.update_status(devices, jobs),
+                        Err(_) => d.status_lost(),
+                    };
+                    if changed { cx.notify(); }
                 });
             }
         }).detach();
@@ -428,12 +452,9 @@ impl Desk {
             &m.fields[i]
         };
         if !input.focus_handle(cx).is_focused(w) || input.read(cx).marked_range.is_some() { return false; }
-        let old = input.read(cx).content.parse::<i64>().unwrap_or_default();
-        let port = old.saturating_add(if forward { 1 } else { -1 }).clamp(1024, 65535);
-        input.update(cx, |f, cx| {
-            f.set(&port.to_string(), w, cx);
-            f.highlight_all(w, cx);
-        });
+        if let Some(port) = stepped_port(&input.read(cx).content, forward) {
+            input.update(cx, |f, cx| f.set_step(&port.to_string(), w, cx));
+        }
         true
     }
 
@@ -503,7 +524,7 @@ impl Desk {
             cx.notify();
         } else if self.work.tab == Tab::Sharing && self.menu == Menu::None &&
             !mods.platform && !mods.control && !mods.alt &&
-            (self.address_key(key, w, cx) || (!mods.shift && matches!(key, "up" | "down")
+            (self.address_key(key, w, cx) || (matches!(key, "up" | "down")
                 && self.service_port_step(key == "up", w, cx))) {
             cx.stop_propagation();
             cx.notify();
@@ -524,11 +545,12 @@ impl Desk {
         let native_approval = crate::popup::sheet_attached(w);
         #[cfg(not(target_os = "macos"))]
         let native_approval = d.approval.is_some();
-        serde_json::json!({"open":d.open,"error":d.error.is_some(),"devices":d.devices.len(),"running":d.running(),
+        serde_json::json!({"open":d.open,"error":d.error.is_some() || d.status_failed,"devices":d.devices.len(),"running":d.running(),
+            "statusFailed":d.status_failed,
             "pickerOutline":self.keys.focus_visible(&d.picker.focus, w),
             "deliveryOutline":d.shipment.is_some() && self.keys.focus_visible(self.work.share.gate.root(), w),
             "picker":d.picker.cursor,"manual":d.manual,"delivery":self.delivery_probe(),"jobs":d.jobs.len(), "jobDevices":d.jobs.iter().map(|job| &job.device).collect::<Vec<_>>(),
-            "jobStates":d.jobs.iter().map(|job| &job.state).collect::<Vec<_>>(), "historyOpen":d.history_open,"libraries":self.lib.registrations.len(),"qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"nativeApproval":native_approval,"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
+            "jobStates":d.jobs.iter().map(|job| &job.state).collect::<Vec<_>>(), "historyOpen":d.history_open,"libraries":self.lib.registrations.len(),"qr":d.qr.is_some() && !d.status_failed,"confirm":d.confirm.is_some(),"nativeApproval":native_approval,"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
     }
 
     pub(in crate::work::sharing) fn exercise_direct(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -538,6 +560,16 @@ impl Desk {
         match op {
             cmd if cmd.starts_with("send-")=>self.exercise_delivery(&cmd[5..],w,cx),
             "open"=>self.show_direct(w,cx),
+            "port-low" | "port-high" | "port-fraction" | "port-restore" => {
+                assert!(d.open && !d.running() && d.fields[1].focus_handle(cx).is_focused(w));
+                let value = match op {
+                    "port-low" => "50".to_owned(),
+                    "port-high" => "65540".to_owned(),
+                    "port-fraction" => "1234.5".to_owned(),
+                    _ => d.base.as_ref().unwrap().port.to_string(),
+                };
+                d.set(1, &value, w, cx);
+            }
             "on"|"off"=>self.toggle_direct(w,cx),
             "help"=>d.help=true,
             "address" => self.focus_tool_control("readive-address".into(), w, cx),

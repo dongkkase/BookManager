@@ -26,6 +26,8 @@ impl Desk {
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()});
+        result["restartChoice"] = json!(p.restart_choice);
+        result["restarts"] = json!(self.exit.restart_requests);
         if p.page == 0 && p.opened && p.ready {
             let list = |kind: List| {
                 let titles = p.titles(kind);
@@ -243,6 +245,11 @@ impl Desk {
                 assert!(self.menu == Menu::Preferences && self.prefs.ready && w.viewport_size().width >= position.x
                     && w.viewport_size().height >= position.y);
                 self.preference_pointer(position, "hover", w, cx);
+            }
+            "drag-choices" => {
+                assert!(self.menu == Menu::Preferences && self.prefs.selected.is_some());
+                let bounds = self.prefs.choices.bounds();
+                Self::exercise_thumb_drag(bounds, bounds.right() - px(5.), true, w);
             }
             op if op.starts_with("choicehit-") => {
                 let p = &self.prefs;

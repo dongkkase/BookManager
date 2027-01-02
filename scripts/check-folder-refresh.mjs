@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export async function checkFolderRefresh({ step, folder, db, library, epub }) {
@@ -157,10 +157,136 @@ export async function checkFolderRefresh({ step, folder, db, library, epub }) {
     console.log('폴더 갱신 · 등록 전 목록·집계·검색, 경로 옆 새로고침과 F5, 선택 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
 }
 
+async function checkDiskContext({ step, key, folder, library, epub, source }) {
+    const file = join(source, 'Direct 01.epub');
+    const renamed = join(source, '바꾼 이름.epub');
+    const child = join(source, 'refresh-test');
+    const bucket = join(folder, '..', 'rust', 'mock-trash');
+    const db = library.getConnection();
+    const stored = path => db.prepare('SELECT rating FROM files WHERE path=?').get(library.normalizeFilePath(path));
+    mkdirSync(child);
+    const nested = join(child, 'nested');
+    mkdirSync(nested);
+    writeFileSync(join(nested, 'deep.txt'), 'nested sample');
+    writeFileSync(join(child, 'keep.txt'), 'sample');
+    copyFileSync(epub, file);
+    await key('move-source');
+    const context = await key('context-epub');
+    const actions = context.controls.sidebar.actions;
+    for (const id of [1, 14, 101001, 101002, 101003, 101004, 101005, 101006]) {
+        assert.ok(actions.includes('option-' + id));
+    }
+    assert.equal((await key('bar-context-location')).controls.requested, true);
+    await step('appearance-english');
+    const large = (await key('context-epub')).controls.context;
+    assert.ok(large.parent[1] >= 7 && large.parent[1] + large.parent[3] <= large.height - 7);
+    if (large.extent > 0) {
+        assert.ok(Math.abs((await key('drag-context-scroll')).controls.scroll - large.extent) <= 1);
+    }
+    assert.equal((await key('bar-context-location')).controls.requested, true);
+    await step('appearance-korean');
+    await key('context-epub');
+    assert.equal((await key('bar-context-rating')).controls.menu, 'rating');
+    await key('escape');
+    assert.equal(stored(file), undefined);
+
+    const state = path => db.prepare('SELECT status FROM reading_states WHERE file_path=?')
+        .get(library.normalizeFilePath(path))?.status;
+    const readStates = () => [file, join(child, 'keep.txt'), join(nested, 'deep.txt')].map(state);
+    for (const [type, read, cleared] of [
+        ['epub', ['completed', undefined, undefined], ['unread', undefined, undefined]],
+        ['folder', ['unread', 'completed', 'completed'], ['unread', 'unread', 'unread']],
+    ]) {
+        await key('context-' + type);
+        await key('bar-context-read');
+        assert.deepEqual(readStates(), read);
+        await key('context-' + type);
+        await key('bar-context-reset');
+        assert.deepEqual(readStates(), cleared);
+    }
+    assert.equal(stored(file), undefined);
+    assert.equal(stored(join(nested, 'deep.txt')), undefined);
+
+    await key('context-epub');
+    assert.deepEqual((await key('bar-context-name')).rename, [1, 0, 0]);
+    await step('organize-files-set');
+    await step('organize-enter');
+    assert.ok(!existsSync(file) && existsSync(renamed));
+    assert.equal(state(renamed), 'unread');
+    assert.equal(state(file), undefined);
+    assert.equal((await key('bar-leave')).controls.selection, 1);
+    await key('context-epub');
+    assert.equal((await key('bar-context-undo')).controls.selection, 1);
+    assert.ok(existsSync(file) && !existsSync(renamed));
+    assert.deepEqual((await step('organize-key-delete')).deletion, [1, 0, 0, 0]);
+    await key('escape');
+    assert.ok(existsSync(file));
+
+    await key('context-folder');
+    assert.deepEqual((await key('bar-context-name')).rename, [1, 0, 0]);
+    await step('organize-files-folder-name');
+    await step('organize-enter');
+    assert.ok(existsSync(child + '.02'));
+    assert.equal(state(join(child + '.02', 'nested', 'deep.txt')), 'unread');
+    await step('organize-key-undo');
+    assert.ok(existsSync(child));
+    assert.deepEqual(readStates(), ['unread', 'unread', 'unread']);
+    await key('context-epub');
+    await key('bar-context-series');
+    await step('organize-files-move-apply');
+    assert.ok(existsSync(join(source, 'Direct', 'Direct 01.epub')));
+    await step('organize-key-undo');
+    assert.ok(!existsSync(join(source, 'Direct')));
+    await key('context-epub');
+    assert.deepEqual((await key('bar-context-move')).moves, [1, 0, 0]);
+    const arrived = await step('organize-files-move-apply');
+    const destination = join(folder, 'move-source');
+    assert.equal(arrived.folderPath, destination);
+    assert.ok(stored(join(destination, 'Direct 01.epub')));
+    assert.equal((await key('bar-nav-back')).folderPath, source);
+    await step('organize-key-undo');
+    assert.ok(existsSync(file));
+
+    await key('context-epub');
+    await key('bar-context-refresh');
+    assert.ok(stored(file));
+    await key('context-epub');
+    assert.equal((await key('bar-context-rating')).controls.ratingScore, 0);
+    const beforeRating = readFileSync(file);
+    for (let i = 0; i < 6; i++) await key('right');
+    await step('organize-enter');
+    assert.equal(Number(stored(file).rating), 7);
+    await key('context-epub');
+    assert.equal((await key('bar-context-rating')).controls.ratingScore, 7);
+    await key('escape');
+    // Leave just the intended child folder under the test cursor.
+    const backup = join(folder, '..', 'disk-rating-backup');
+    renameSync(join(source, 'bak'), backup);
+    const originals = readdirSync(backup);
+    assert.equal(originals.length, 1);
+    assert.deepEqual(readFileSync(join(backup, originals[0])), beforeRating);
+    await key('move-source');
+    for (const [kind, path, name, left] of [['epub', file, 'Direct 01.epub', 1], ['folder', child, 'refresh-test', 0]]) {
+        await key('context-' + kind);
+        assert.deepEqual((await key('bar-context-trash')).deletion, [1, 0, 0, 0]);
+        assert.ok(existsSync(path));
+        assert.equal((await key('tab')).controls.control, 'delete-apply');
+        await step('organize-enter');
+        const remaining = await key('bar-leave');
+        assert.equal(remaining.count, left);
+        assert.equal(remaining.controls.selection, left);
+        assert.ok(!existsSync(path) && existsSync(join(bucket, name)));
+    }
+    assert.equal(readFileSync(join(bucket, 'refresh-test', 'keep.txt'), 'utf8'), 'sample');
+    await key('dashboard');
+}
+
 async function checkMoveHistory({ step, key, folder, library, epub }) {
     const source = join(folder, 'working', 'move-source');
     const incoming = join(source, 'Incoming');
-    mkdirSync(incoming, { recursive: true });
+    mkdirSync(source, { recursive: true });
+    await checkDiskContext({step, key, folder, library, epub, source});
+    mkdirSync(incoming);
     copyFileSync(epub, join(incoming, 'part.epub'));
     const check = async name => {
         const destination = join(folder, name);

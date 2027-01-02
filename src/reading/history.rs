@@ -129,6 +129,54 @@ impl Desk {
     pub(crate) fn set_reading_progress(&mut self, mut stack: Vec<Entry>, action: Update, w: &mut Window, cx: &mut Context<Self>) {
         if self.pending || self.saving_catalog || !self.lib.local { return; }
         if action == Update::Forget && (stack.len() != 1 || !matches!(stack[0], Entry::Book(_))) { return; }
+        // A folder opened from the filesystem may only have a handful of
+        // cover candidates. Its expanded tree is not its reading list.
+        let mut folders = Vec::new();
+        stack.retain(|entry| {
+            if let Entry::Folder(id) = *entry && self.lib.folders[id].transient {
+                folders.push(self.lib.folders[id].path.clone());
+                return false;
+            }
+            true
+        });
+        if folders.is_empty() {
+            self.update_progress_entries(stack, action, 0, w, cx);
+            return;
+        }
+        self.saving_catalog = true;
+        self.progress_targets = folders.len();
+        let generation = self.generation;
+        let task = cx.background_spawn(async move {
+            let mut skipped = Vec::new();
+            let paths = work::walk_book_files(folders, &work::Progress::default(), supported, &mut skipped)?;
+            anyhow::ensure!(paths.len() <= 10_000, "한 번에 1만 권까지 읽기 상태를 변경할 수 있습니다.");
+            Ok::<_, anyhow::Error>((paths, skipped.len()))
+        });
+        cx.spawn_in(w, async move |desk, cx| {
+            let result = task.await;
+            let _ = desk.update_in(cx, |s, w, cx| {
+                s.progress_targets = 0;
+                s.saving_catalog = false;
+                cx.notify();
+                if s.generation != generation { return; }
+                let (paths, skipped) = match result {
+                    Ok(value) => value,
+                    Err(error) => { s.message(error.to_string(), cx); return; }
+                };
+                for path in paths {
+                    let Some(parent) = path.parent().and_then(|p| s.lib.reference_folder(p)) else { continue; };
+                    let indexed = if s.lib.folders[parent].transient { None } else { s.lib.lookup(&path) };
+                    if let Some(id) = indexed.or_else(|| s.lib.unregistered_book(&path, Some(parent))) {
+                        stack.push(Entry::Book(id));
+                    }
+                }
+                s.update_progress_entries(stack, action, skipped, w, cx);
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn update_progress_entries(&mut self, mut stack: Vec<Entry>, action: Update, skipped: usize, w: &mut Window, cx: &mut Context<Self>) {
         let mut seen = HashSet::new();
         let mut targets = Vec::new();
         let active = reader::open_path(cx);
@@ -138,9 +186,8 @@ impl Desk {
             if !seen.insert(entry) { continue; }
             match entry {
                 Entry::Folder(id) => {
-                    let folder = &self.lib.folders[id];
-                    stack.extend(folder.direct.iter().copied().map(Entry::Book));
-                    stack.extend(folder.children.iter().copied().map(Entry::Folder));
+                    stack.extend(self.lib.visible_files(id).iter().copied().map(Entry::Book));
+                    stack.extend(self.lib.visible_children(id).iter().copied().map(Entry::Folder));
                 }
                 Entry::Book(id) => {
                     let Some(path) = self.lib.path(id) else { continue; };
@@ -163,7 +210,7 @@ impl Desk {
             }
         }
         if targets.is_empty() {
-            self.message(summary(action, 0, busy, busy, None), cx);
+            self.message(summary(action, 0, busy + skipped, busy, None), cx);
             return;
         }
         let generation = self.generation;
@@ -171,7 +218,7 @@ impl Desk {
         self.saving_catalog = true;
         let link = self.lib.shared.clone();
         let task = cx.background_spawn(async move {
-            let total = targets.len() + busy;
+            let total = targets.len() + busy + skipped;
             let mut ready = targets.into_iter().filter(|t| action == Update::Forget
                 || leaf::book_file::locate(&t.path).is_ok_and(|(path, meta)| meta.is_file() && !path.is_symlink()))
                 .collect::<Vec<_>>();

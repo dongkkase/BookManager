@@ -1,11 +1,11 @@
 use super::*;
 
 impl Desk {
-    pub(super) fn intake_job<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,
+    pub(super) fn intake_job<T:Send+'static>(&mut self,task:impl Into<FileJob>,w:&mut Window,cx:&mut Context<Self>,
         operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
         if self.work_busy() {return;}
-        self.run_job(title,w,cx,operation,done);
+        self.run_job(task,w,cx,operation,done);
         if let Some(job)=&mut self.work.job {job.accepts_more=true;}
     }
 
@@ -91,7 +91,7 @@ impl Desk {
         let paths=intake::unique(launch.paths,false);
         let link=self.lib.shared.clone();
         let threads=self.work.rename.opts.max_threads;
-        self.intake_job("표지를 확인하고 있습니다",w,cx,move |p|{
+        self.intake_job(FileJob::LoadQueue(Tab::Tools),w,cx,move |p|{
             let mut images=vec![];
             let mut books=vec![];
             for path in paths {
@@ -100,8 +100,7 @@ impl Desk {
                 } else {books.push(path);}
             }
             let only_images=books.is_empty();
-            let mut batch=intake::collect(Tab::Tools,books,HashSet::new(),p.clone(),threads)?;
-            metadata::prepare(&mut batch,link.as_ref(),&p)?;
+            let mut batch = intake::collect(Tab::Tools, books, HashSet::new(), p, threads, link.as_ref())?;
             for item in &mut batch.items { covers::prepare_cover(item); }
             Ok((batch,images,only_images))
         },move |s,(batch,mut images,only_images),w,cx|{

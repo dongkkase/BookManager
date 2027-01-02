@@ -1,7 +1,7 @@
 // Exercise the desktop dialog and the mobile HTTP contract using temporary files only.
 import assert from 'node:assert/strict';
 import { basename, dirname, join } from 'node:path';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { ReadiveStore } from '../backup/legacy2/electron/readive/store.js';
 
 export async function checkDesktopTransfer({source, folder, original, home, txn, token, control, check, press, run}) {
@@ -187,6 +187,28 @@ export async function checkDesktopTransfer({source, folder, original, home, txn,
     assert.ok((await press('space')).direct.delivery.ready);
     assert.ok(!(await send('refresh')).large);
     await root();
+    assert.ok((await send('confirm')).ready);
+    // Lose the live snapshot, then restore exactly the same devices and jobs.
+    assert.equal(home, join(source, 'readive-link'));
+    const snapshot = join(home, 'state.json');
+    const offline = join(home, 'state.offline');
+    renameSync(snapshot, offline);
+    try {
+        const lost = await check(d => d.statusFailed);
+        assert.ok(lost.running && lost.error && !lost.qr);
+        assert.equal(lost.delivery.device, null);
+        assert.equal(lost.delivery.entries, 0);
+        assert.ok(!lost.delivery.large && !lost.delivery.ready && !lost.delivery.waiting);
+        assert.equal((await send('send')).job, null);
+    } finally {
+        renameSync(offline, snapshot);
+    }
+    const restored = await check(d => !d.statusFailed && d.delivery.waiting);
+    assert.ok(!restored.error && restored.qr);
+    assert.equal(restored.delivery.device, 'device-old');
+    const refreshed = await root();
+    assert.ok(!refreshed.ready && !refreshed.large && !refreshed.job);
+    assert.equal(refreshed.summary.files, 101);
     assert.ok((await send('confirm')).ready);
     const bulk=await send('send');
     assert.ok(bulk.job && bulk.state==='queued');

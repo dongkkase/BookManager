@@ -30,28 +30,14 @@ mod tests;
 #[cfg(feature="visual-checks")]
 mod probe;
 
-pub(super) fn prepare(batch:&mut Batch,link:Option<&Shared>,p:&Progress)->anyhow::Result<()> {
-    let db=link.map(Shared::read).transpose()?;
-    let total=batch.items.len();
-    let mut size=0usize;
-    for (i,mut file) in std::mem::take(&mut batch.items).into_iter().enumerate() {
-        anyhow::ensure!(!p.stopped(),"작업 중단");
-        p.mark("기존 서재 정보 연결",&filename(&file.path),i,total);
-        let inferred=rules::infer(&file,false);
-        let raw=std::mem::take(&mut file.fields);
-        match Draft::load(db.as_ref(),&file.path,&file.stamp,raw,inferred,p) {
-            Ok(draft)=>{
-                size+=draft.saved.values().map(String::len).sum::<usize>();
-                anyhow::ensure!(size<64<<20,"서지 정보가 많습니다. 나누어 추가하세요.");
-                file.fields=draft.saved.clone();
-                file.meta=Some(Box::new(draft));
-                batch.items.push(file);
-            }
-            Err(e)=>batch.omitted.push((file.path,e.to_string())),
-        }
-    }
-    anyhow::ensure!(p.finish(),"작업 중단");
-    Ok(())
+pub(super) fn prepare(file: &mut Source, db: Option<&rusqlite::Connection>, p: &Progress) -> anyhow::Result<usize> {
+    let inferred = rules::infer(file, false);
+    let raw = std::mem::take(&mut file.fields);
+    let draft = Draft::load(db, &file.path, &file.stamp, raw, inferred, p)?;
+    let size = draft.saved.values().map(String::len).sum();
+    file.fields = draft.saved.clone();
+    file.meta = Some(Box::new(draft));
+    Ok(size)
 }
 
 #[derive(Clone,PartialEq)]
@@ -110,7 +96,7 @@ pub(super) struct Editor {
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         let field=cx.new(|cx|TextInput::new("",cx));
-        let query=cx.new(|cx|TextInput::new("도서명 검색",cx));
+        let query=cx.new(|cx|TextInput::new("작품 제목을 입력하세요...",cx));
         let dialog_query = cx.new(|cx| TextInput::new("", cx));
         let filter=cx.new(|cx|TextInput::new("검색 또는 직접 입력",cx));
         cx.observe(&field,|s,_,cx|{s.flush_metadata(cx);}).detach();

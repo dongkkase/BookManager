@@ -225,6 +225,10 @@ export async function checkPreferences({run,config,source}) {
     const scale = await run('press-f4');
     assert.ok(scale.list && scale.form.choiceMax > 0);
     assert.equal((await run('press-home')).form.selection, 0);
+    const draggedScale = await run('drag-choices');
+    assert.equal(draggedScale.form.choiceY, draggedScale.form.choiceMax);
+    assert.equal(draggedScale.form.selection, 0);
+    assert.equal(draggedScale.draftScale, initial.draftScale);
     assert.equal((await run('press-pagedown')).form.selection, 8);
     const lastScale = await run('press-end');
     assert.equal(lastScale.form.selection, 15);

@@ -126,7 +126,7 @@ impl Dialog {
 
     pub fn resize(&mut self,slot:usize,width:f32) {
         if let Some(widths) = &mut self.widths {
-            widths[slot] = width.clamp(60., 720.);
+            widths[slot] = width.max(60.);
         }
     }
 
@@ -152,6 +152,10 @@ impl Dialog {
     }
 
     fn multi(&self) -> bool { self.inferred.is_some() }
+
+    pub(super) fn file_action_completed(&self) -> bool {
+        self.path_result.is_some() || self.deleted.is_some()
+    }
 
     pub(crate) fn select_tabbed_name(&self, w: &mut Window, cx: &mut Context<Desk>) {
         if self.multi() && let Some(field) = self.inputs.iter().find(|field| field.focus_handle(cx).is_focused(w)) {
@@ -181,6 +185,23 @@ impl Dialog {
 }
 
 impl Desk {
+    pub(crate) fn writable_files(&self) -> bool {
+        self.lib.local && (self.lib.shared.is_some() || self.lib.snapshot.is_none())
+    }
+
+    // A disk listing may contain a registered library or one of its ancestors.
+    // The path, not the transient directory id, determines that boundary.
+    fn contains_library(&self, id: usize) -> bool {
+        let path = engine::folded(&self.lib.folders[id].path);
+        self.lib.roots.iter().any(|&i| engine::folded(&self.lib.folders[i].path).starts_with(&path))
+            || self.lib.offline.iter().any(|p| engine::folded(p).starts_with(&path))
+    }
+
+    pub(crate) fn can_rename_folder(&self, id: usize) -> bool {
+        self.writable_files() && self.lib.folders[id].path.file_name().is_some()
+            && (self.lib.roots.contains(&id) || !self.contains_library(id))
+    }
+
     pub fn rename_selection(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.tree_focus.is_focused(w) {
             if let Route::Folder(id)=self.tree_cursor.unwrap_or(self.browser.route) {
@@ -195,7 +216,7 @@ impl Desk {
     }
 
     pub fn rename_target(&mut self,entry:Entry,multi:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if !self.lib.local || self.opening_book || self.tracking_reader {return;}
+        if !self.writable_files() || self.opening_book || self.tracking_reader {return;}
         let return_to_tree = self.menu == Menu::None && self.tree_focus.is_focused(w);
         let mut entries = if multi { catalog::Picker::selected(entry, &self.browser, &self.lib) } else { vec![entry] };
         // Folder commands and a file in a mixed selection name only the focused item.
@@ -204,11 +225,11 @@ impl Desk {
         let mut paths=vec![];
         for e in &entries {
             match *e {
-                Entry::Folder(i) if entries.len()==1 && !self.lib.folders[i].transient=>paths.push(self.lib.folders[i].path.clone()),
-                Entry::Book(i) if i<self.lib.registered().len()=>{
+                Entry::Folder(i) if entries.len()==1 && self.can_rename_folder(i)=>paths.push(self.lib.folders[i].path.clone()),
+                Entry::Book(i) if i < self.lib.registered().len() || !self.browser.route.reading_list()=>{
                     if let Some(p)=self.lib.path(i) {paths.push(p);}
                 }
-                _=>{self.message("등록된 파일끼리 또는 폴더 하나만 선택하세요.",cx);return;}
+                _=>{self.message("파일끼리 또는 폴더 하나만 선택하세요.",cx);return;}
             }
         }
         if paths.is_empty() {return;}
@@ -346,13 +367,14 @@ impl Desk {
         let action = if dialog.multi() { PathAction::BatchName }
             else if dialog.preview.changes[0].version.folder { PathAction::FolderName }
             else { PathAction::FileName };
-        self.apply_paths(Plan::new(dialog.preview.changes.clone()),action,w,cx);
+        let mut plan = Plan::new(dialog.preview.changes.clone());
+        plan.selected_paths = dialog.sources.iter().map(|source| source.path.clone()).collect();
+        self.apply_paths(plan,action,w,cx);
     }
 
     fn apply_paths(&mut self,plan:Plan,action:PathAction,w:&mut Window,cx:&mut Context<Self>) {
         let link = self.lib.shared.clone();
-        if link.is_none() && (!self.lib.local || self.lib.snapshot.is_some()
-            || !matches!(action, PathAction::Library { folder: Some(_), .. } | PathAction::Undo(_))) { return; }
+        if !self.writable_files() { return; }
         let folders = self.lib.connections();
         if self.audio.is_some() || self.opening_book || self.tracking_reader {
             self.message("열어 둔 책과 오디오 플레이어를 닫아 주세요.",cx);
@@ -421,7 +443,7 @@ impl Desk {
             let warning=map.cleanup_warning;
             if from_tree { s.tree_focus.focus(w, cx); }
             let mut result = PathResult::default();
-            if matches!(action, PathAction::Library { .. } | PathAction::Series(_) | PathAction::Undo(_)) && count > 0 {
+            if !undo_rename && matches!(action, PathAction::Library { .. } | PathAction::Series(_) | PathAction::Undo(_)) && count > 0 {
                 s.browser.selection = Default::default();
             }
             let mut message = match action {
@@ -463,12 +485,21 @@ impl Desk {
     pub(crate) fn reconnect_paths(&mut self,map:engine::Remap,versions:&HashMap<PathBuf,import::Identity>,w:&mut Window,cx:&mut Context<Self>) {
         self.work.remap(&map,versions);
         self.files.completed=Some(map);
+        self.reload_after_file_action(w, cx);
+    }
+
+    fn reload_after_file_action(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         // A transient source normally refreshes only its own file list. A
         // move also changes the registered destination and navigation trail.
-        if matches!(self.browser.route, Route::Folder(id) if self.lib.folders[id].transient)
-            && self.files.path_result.is_some() {
-            let shared = self.lib.shared.is_some();
-            self.replace_catalog(if shared { Vec::new() } else { self.lib.connections() }, shared, w, cx);
+        let shared = self.lib.shared.is_some();
+        let transient = matches!(self.browser.route, Route::Folder(id) if self.lib.folders[id].transient);
+        if (!shared || transient) && self.files.file_action_completed() {
+            let mut folders = if shared { Vec::new() } else { self.lib.connections() };
+            // A root renamed from the local tree has no shared settings to reload.
+            if let Some(map) = &self.files.completed {
+                for path in &mut folders { map.update(path); }
+            }
+            self.replace_catalog(folders, shared, w, cx);
         } else {
             self.rescan(w,cx);
         }
@@ -585,11 +616,17 @@ impl Dialog {
     }
 
     #[cfg(feature="visual-checks")]
+    pub(crate) fn rename_first_width(&self) -> f32 {
+        self.widths.map_or_else(|| f32::from(self.rename_scroll().bounds().size.width) * 0.30, |widths| widths[0])
+    }
+
+    #[cfg(feature="visual-checks")]
     pub(crate) fn rename_probe(&self, w: &Window, cx: &App) -> serde_json::Value {
         let rule = self.current(cx);
         let active = self.inputs.iter().position(|field| field.focus_handle(cx).is_focused(w));
         serde_json::json!({
             "patterns": self.multi(), "returnToTree": self.return_to_tree,
+            "widths": self.widths,
             "scroll": [-f32::from(self.rename_scroll().offset().y), f32::from(self.rename_scroll().max_offset().y)],
             "horizontal": [-f32::from(self.horizontal.offset().x), f32::from(self.horizontal.max_offset().x)],
             "value": active.map(|i| self.inputs[i].read(cx).content.to_string()),

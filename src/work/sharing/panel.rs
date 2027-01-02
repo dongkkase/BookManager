@@ -83,24 +83,11 @@ impl Desk {
     }
 
     pub(super) fn port_field(&self, field: Div, input: &Entity<TextInput>, index: usize, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let focus = input.focus_handle(cx);
-        let mut arrows = col().w(px(14.)).flex_none().rounded(px(2.)).bg(rgb(c.soft));
-        for (i, name) in ["ChevronUp", "ChevronDown"].into_iter().enumerate() {
-            let focus = focus.clone();
-            arrows = arrows.child(center().h(px(9.)).w_full().child(icon(name, 9., c.ink))
-                .id(("service-port-step", index * 2 + i)).cursor_pointer().hover(move |n| n.bg(rgb(c.hover)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, w, cx| {
-                    w.prevent_default();
-                    focus.focus(w, cx);
-                    s.service_port_step(i == 0, w, cx);
-                    cx.stop_propagation();
-                    cx.notify();
-                })));
-        }
-        field.group("service-port").gap(px(2.)).child(arrows
-            .when(self.work.share.focus != Some(index), |n| n.opacity(0.))
-            .id(("service-port-arrows", index)).group_hover("service-port", |n| n.opacity(1.)))
+        let focused = self.work.share.focus == Some(index);
+        let line = (interface::size(13.) * 1.3).round();
+        field.group("number-input").gap(px(2.)).child(self.number_stepper(
+            input, line, focused, cx, Self::service_port_step,
+        ))
     }
 
     fn service_field(&self,i:usize,cx:&Context<Self>)->Div {

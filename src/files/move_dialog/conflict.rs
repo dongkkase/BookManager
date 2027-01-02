@@ -11,14 +11,6 @@ fn paragraph(text: &str, face: Lettering, width: f32, w: &Window) -> Div {
     shaped_paragraph(lines, width, leading(face.size, 1.5))
 }
 
-fn brighten(color: u32, amount: f32) -> u32 {
-    let channel = |shift: u32| {
-        let value = ((color >> shift) & 255) as f32;
-        ((value * (1. + 0.2 * amount)).round().min(255.) as u32) << shift
-    };
-    channel(16) | channel(8) | channel(0)
-}
-
 impl Desk {
     fn move_file_card(&self, title: &'static str, path: &Path, face: Option<&Face>, source: bool,
         width: f32, w: &Window) -> Div {
@@ -92,21 +84,21 @@ impl Desk {
             (Choice::Rename, "move-rename", "새 이름으로 저장", "이름에 번호를 붙여 둘 다 보관합니다"),
             (Choice::Skip, "move-skip", "건너뛰기", "이 파일은 이동하지 않습니다"),
         ] {
-            let (ink, bg, edge) = match choice {
-                Choice::Replace => (c.danger, mix(c.card, c.danger, 0.11), c.edge),
-                Choice::Rename => (c.button, c.accent, c.accent),
-                _ => (c.ink, c.soft, c.line),
-            };
             let key = BarButton::Context(Menu::MoveFiles, id, 0);
             let enabled = current.allowed(choice) && (choice == Choice::Skip || d.faces.is_some());
             let hover = if enabled { self.bar_hover.amount(key) } else { 0. };
+            let (ink, detail, bg, edge) = match choice {
+                Choice::Replace => (c.danger, c.muted, mix(c.card, c.danger, 0.11), mix(c.edge, c.danger, hover)),
+                Choice::Rename => (c.button, c.button, c.primary_fill(hover), c.primary_fill(hover)),
+                _ => (c.ink, c.muted, mix(c.soft, c.hover, hover), mix(c.line, c.edge, hover)),
+            };
             let hint = interface::tr(hint);
-            let small = Lettering::listing(11., 400., brighten(if choice == Choice::Rename { c.ink } else { c.muted }, hover));
+            let small = Lettering::listing(11., 400., detail);
             let lines = small.normal_lines(hint, px((inner - 16.) / 3. - 22.), None, w);
             let task = col().items_center().justify_center().min_w_0().min_h(px(66.)).flex_1()
-                .p(px(10.)).gap(px(6.)).rounded(px(4.)).bg(rgb(brighten(bg, hover)))
-                .border_1().border_color(rgb(brighten(edge, hover)))
-                .child(caption(interface::tr(title), Lettering::listing(12., 700., brighten(ink, hover)), w))
+                .p(px(10.)).gap(px(6.)).rounded(px(4.)).bg(rgb(bg))
+                .border_1().border_color(rgb(edge))
+                .child(caption(interface::tr(title), Lettering::listing(12., 700., ink), w))
                 .child(col().items_center().flex_none().children(lines.into_iter()
                     .map(|line| shaped_caption(line, leading(small.size, 1.4)))));
             if enabled {

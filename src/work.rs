@@ -4,6 +4,7 @@ use crate::style::{outline,button};
 use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}}};
 
 mod intake;
+pub(crate) use intake::walk_book_files;
 
 pub(crate) fn cover_format(format: &str) -> bool {
     match format {
@@ -96,7 +97,7 @@ impl Tab {
 }
 
 use intake::{Batch,Source,filename,key};
-pub(crate) use jobs::Progress;
+pub(crate) use jobs::{FileJob, Progress};
 
 #[derive(Default)]
 struct Queue {
@@ -404,10 +405,9 @@ impl Desk {
         let threads=self.work.rename.opts.max_threads;
         let link=self.lib.shared.clone();
         let load_titles = tab == Tab::Organizer && self.work.organizer.titles.is_none();
-        self.run_job("작업할 파일을 분석하고 있습니다",w,cx,
+        self.run_job(FileJob::LoadQueue(tab),w,cx,
             move |signal|{
-                let mut batch=intake::collect(tab,paths,known,signal.clone(),threads)?;
-                if tab==Tab::Metadata {metadata::prepare(&mut batch,link.as_ref(),&signal)?;}
+                let batch = intake::collect(tab, paths, known, signal, threads, link.as_ref())?;
                 let titles = (load_titles && !batch.items.is_empty()).then(|| organizer::Titles::load(&profile::root()));
                 Ok((batch, titles))
             },

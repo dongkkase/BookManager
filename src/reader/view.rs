@@ -651,6 +651,12 @@ impl Render for Reader {
                 }
                 let content = content.into_any_element();
                 self.controls = controls;
+                if self.site_needs_focus(w) {
+                    // The control can receive focus only after the first layout.
+                    cx.on_next_frame(w, |r, w, cx| {
+                        if r.site_needs_focus(w) { r.controls.focus("site-cancel", w, cx); }
+                    });
+                }
                 if self.voice.focus_selected && self.panel == Panel::Speech && self.voice.sheet == voice::Sheet::Voices {
                     cx.on_next_frame(w, |s, w, cx| {
                         s.voice.focus_selected = false;

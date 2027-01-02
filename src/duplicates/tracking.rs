@@ -60,11 +60,15 @@ impl Desk {
         self.tracking.request=Some((self.generation,self.browser.revision));
     }
 
-    pub(crate) fn stop_matching(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+    pub(crate) fn invalidate_match_counts(&mut self) {
         self.tracking=Tracking::default();
-        self.duplicates=None;
         self.lib.duplicate_counts.clear();
         if self.browser.sort==Sort::Column(3) {self.browser.update_stats(&self.lib);}
+    }
+
+    pub(crate) fn stop_matching(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.invalidate_match_counts();
+        self.duplicates=None;
         self.menu=Menu::None;
         self.focus.focus(w,cx);
         cx.notify();

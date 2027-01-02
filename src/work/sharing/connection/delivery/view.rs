@@ -87,7 +87,7 @@ impl Desk {
     pub(in crate::work::sharing::connection) fn transfers_box(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let d = &self.work.share.direct;
-        let ready = d.running() && !d.busy && !d.devices.is_empty();
+        let ready = d.running() && !d.status_failed && !d.busy && !d.devices.is_empty();
         let color = if ready { c.button } else { c.disabled };
         let send = center().w_full().h(px(action_height())).gap(px(7.)).rounded(px(9.))
             .border_1().border_color(rgb(if ready { c.accent } else { c.line })).bg(rgb(if ready { c.accent } else { c.soft }))
@@ -97,7 +97,7 @@ impl Desk {
         if ready {
             group = group.child(self.sharing_button(send, "send-picker", Hover::Primary, cx, Self::choose_delivery));
         } else { group = group.child(send.opacity(0.5)); }
-        if d.base.is_none() { return group; }
+        if d.base.is_none() || d.status_failed { return group; }
         let header = center().gap(px(7.)).min_h(px(26.)).mb(px(-4.)).w_full()
             .child(icon("History", 15., c.accent)).child(label("전송 작업", 13., 600., c.accent));
         group = group.child(click(header, "send-history", cx, |s, _, _| {
@@ -178,7 +178,8 @@ impl Desk {
         let c = self.c;
         let dest = &t.destination;
         let mut area = col().min_w_0().w_full().p(px(14.)).child(section_heading("ToolFolderOpen", "저장 위치 선택", c));
-        let Some(device) = t.device.as_ref().filter(|_| self.work.share.direct.running()) else {
+        let d = &self.work.share.direct;
+        let Some(device) = t.device.as_ref().filter(|_| !d.status_failed && d.running()) else {
             return area.child(center().flex_col().w_full().min_h(px(132.)).gap(px(12.))
                 .child(icon("ToolFolderOpen", interface::size(26.), c.muted))
                 .child(transfer_hint("기기를 연결하면 저장 위치가 표시됩니다.", c).text_center())
@@ -284,7 +285,7 @@ impl Desk {
         let mut footer = footer.w_full().flex_none().px(px(20.)).py(px(14.)).gap(px(12.))
             .bg(rgb(c.bg)).rounded_b((c.card_radius() - px(1.)).max(px(0.))).border_t_1().border_color(rgb(c.line)).justify_end();
         if t.job.is_none() {
-            let reason = t.block(self.work.share.direct.running());
+            let reason = t.block(&self.work.share.direct);
             footer = footer.child(transfer_hint(reason.unwrap_or("준비되었습니다. 전송을 시작하세요."), c)
                 .when(tiny, |n| n.w_full()).when(!tiny, |n| n.flex_1()));
             let start = action(if t.sending { "전송 준비 중…" } else { "전송 시작" }, true);
@@ -296,7 +297,8 @@ impl Desk {
     }
 
     pub(crate) fn delivery_view(&self, w: &Window, cx: &Context<Self>) -> Option<Div> {
-        let t = self.work.share.direct.shipment.as_ref()?;
+        let d = &self.work.share.direct;
+        let t = d.shipment.as_ref()?;
         let c = self.c;
         let close = center().w(px(30.)).h(px((interface::size(14.) + 12.).max(30.))).rounded(c.round(8.))
             .border_1().border_color(rgba(0)).child(icon("ToolXmark", interface::size(14.), c.ink));
@@ -315,7 +317,8 @@ impl Desk {
         let body = col().w_full().min_h_0().py(px(16.)).pl(px(18.)).pr(px(right))
             .id("delivery-body").overflow_y_scroll().smooth_scroll(scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify())).child(content)
-            .when_some(t.error.as_ref(), |n, msg| n.child(transfer_hint(msg, c).py(px(12.)).flex_none().text_color(rgb(c.danger))));
+            .when_some(t.error.as_deref().or(d.status_failed.then_some(STATUS_FAILED)), |n, msg|
+                n.child(transfer_hint(msg, c).py(px(12.)).flex_none().text_color(rgb(c.danger))));
         let measured = (scroll.bounds(), scroll.max_offset());
         let check = scroll.clone();
         let owner = cx.entity_id();

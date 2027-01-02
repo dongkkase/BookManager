@@ -24,7 +24,7 @@ impl Desk {
         } else { self.keys.options() }
     }
 
-    fn query_scroll(&self) -> &ScrollHandle {
+    pub(crate) fn query_scroll(&self) -> &ScrollHandle {
         self.keys.context_queries.as_ref().unwrap_or(&self.keys.scroll)
     }
 

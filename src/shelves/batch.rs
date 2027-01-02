@@ -203,7 +203,7 @@ impl Desk {
         let t = self.bar_hover.amount(key);
         let color = if primary { c.button } else { mix(c.ink, c.accent, t) };
         let edge = if primary { c.accent } else { mix(c.line, c.accent, t) };
-        let fill = if primary { mix(c.accent, 0, t * 0.1) } else { c.card };
+        let fill = if primary { c.primary_fill(t) } else { c.card };
         let hotkey = (layout.side && !shortcut.is_empty()).then(|| Lettering::workspace(10., 800., c.muted)
             .shape(shortcut, w));
         let reserve = hotkey.as_ref().map_or(0., |key| f32::from(key.width) + 10. + layout.gap);

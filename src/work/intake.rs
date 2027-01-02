@@ -166,6 +166,10 @@ fn walk_files(roots:Vec<PathBuf>,signal:&Progress,books_first:bool,mut accept:im
             Ok(info)=>info,
             Err(_)=>{omitted.push((path,"경로를 읽을 수 없음".into()));continue;}
         };
+        if crate::library::reparse_point(&meta) && meta.is_dir() {
+            omitted.push((path, "링크 또는 특수 파일".into()));
+            continue;
+        }
         if meta.is_dir() {
             if depth>=128 {omitted.push((path,"폴더 깊이 초과".into()));continue;}
             let Ok(children)=fs::read_dir(&path) else {omitted.push((path,"폴더 접근 실패".into()));continue;};
@@ -211,7 +215,8 @@ pub(super) fn organizer_order(left: &Path, right: &Path) -> std::cmp::Ordering {
     crate::interface::collation::folder_rail().base.compare(&left.to_string_lossy(), &right.to_string_lossy())
 }
 
-pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,threads:usize)->Result<Batch> {
+pub fn collect(tab: Tab, roots: Vec<PathBuf>, known: HashSet<String>, signal: Progress, threads: usize,
+    link: Option<&crate::shared::Shared>) -> Result<Batch> {
     let mut batch=Batch::default();
     let mut heavy=false;
     let mut files=walk_files(roots,&signal,tab==Tab::Tools,|path,size|{
@@ -231,6 +236,9 @@ pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,
     let width=super::limits::workers(threads,count,heavy);
     let pool=rayon::ThreadPoolBuilder::new().num_threads(width).build()?;
     let mut members=0;
+    let prepare = matches!(tab, Tab::Metadata | Tab::Tools);
+    let db = if prepare { link.map(crate::shared::Shared::read).transpose()? } else { None };
+    let mut field_bytes = 0;
     for (n,pair) in files.chunks(width).enumerate() {
         ensure!(!signal.stopped(),"작업 중단");
         signal.mark("파일 분석",&filename(&pair[0]),n*width,count);
@@ -238,11 +246,27 @@ pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,
             if known.contains(&key(path)) {return None;}
             Some(crate::interface::with_language(language, || Source::inspect(path.clone(), tab, &signal)))
         }).collect::<Vec<_>>());
-        for (path,result) in pair.iter().zip(results) {
+        // Resolve catalog data in input order before counting a file as complete.
+        // Keep the SQLite connection on this thread and inspect the archive chunks in parallel.
+        for (offset, (path, result)) in pair.iter().zip(results).enumerate() {
+            ensure!(!signal.stopped(), "작업 중단");
+            if prepare && offset > 0 {
+                signal.mark("파일 분석", &filename(path), n * width + offset, count);
+            }
             match result {
-                Some(Ok(item))=>{
+                Some(Ok(mut item))=>{
                     members+=item.members.len();
                     ensure!(members<=MAX_MEMBERS,"내부 항목이 너무 많습니다. 폴더를 나누어 추가하세요.");
+                    if prepare {
+                        match super::metadata::prepare(&mut item, db.as_ref(), &signal) {
+                            Ok(size) => field_bytes += size,
+                            Err(err) => {
+                                batch.omitted.push((item.path, err.to_string()));
+                                continue;
+                            }
+                        }
+                        ensure!(field_bytes < 64 << 20, "서지 정보가 많습니다. 나누어 추가하세요.");
+                    }
                     batch.items.push(item);
                 }
                 Some(Err(err))=>batch.omitted.push((path.clone(),err.to_string())),
@@ -250,6 +274,9 @@ pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,
             }
         }
     }
-    ensure!(matches!(tab,Tab::Metadata|Tab::Tools) || signal.finish(),"작업 중단");
+    if let Some(last) = files.last() {
+        signal.mark("파일 분석", &filename(last), count, count);
+    }
+    ensure!(signal.finish(),"작업 중단");
     Ok(batch)
 }

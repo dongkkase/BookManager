@@ -7,7 +7,6 @@ impl Desk {
             Menu::MetaSources=>self.close_metadata_dropdown(cx),
             Menu::MetaCover=>self.close_cover(w,cx),
             Menu::MetaSearch=>{
-                if self.end_assist(w,cx) {return true;}
                 if self.work.metadata.explorer.saving {return true;}
                 self.work.metadata.lookup.cancel();
                 self.work.metadata.explorer.discard(w,cx);

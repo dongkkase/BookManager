@@ -168,6 +168,10 @@ impl Keys {
         &self.groups[Area::Options as usize]
     }
 
+    pub(crate) fn restore_parent_controls(&mut self) {
+        self.groups[Area::Options as usize] = std::mem::take(&mut self.groups[Area::Parent as usize]);
+    }
+
     pub(crate) fn toolbar_field(&self, id: impl Into<ElementId>) -> Option<(FocusHandle, Bounds<Pixels>)> {
         let id = id.into();
         let button = self.groups[Area::Toolbar as usize].entries.iter().find(|b| b.id == id)?;
@@ -796,6 +800,9 @@ impl Desk {
         }
         // The provider list stays in the results dialog's focus scope.
         if self.menu == Menu::MetaSources && self.keys.shown == Some(Menu::MetaSearch) { return; }
+        // The book dialog stays mounted under its zoomed cover. Keep its
+        // scroll position and focus handles so the return target is stable.
+        if self.menu == Menu::Cover && self.preview.book_dialog().is_some() { return; }
         if self.keys.shown==Some(self.menu) {
             // Move focus before GPUI drops a disabled or replaced index action.
             // With no rendered focus handle even Escape would miss the dialog.

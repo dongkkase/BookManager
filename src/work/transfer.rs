@@ -283,7 +283,7 @@ impl Desk {
         if self.organizer_release(cx) { return; }
         // A popup occludes the workspace hitbox. A drag inside it still needs
         // its final pointer position, even if the release lands over another control.
-        if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. }
+        if matches!(self.drag, Some(Drag::Shortcut { .. } | Drag::LayoutColumn { .. } | Drag::RenameWidth(..)
             | Drag::AuthorBiography(..) | Drag::PreferenceRules(..) | Drag::MetadataField(..))) {
             self.end_drag(e, w, cx);
             return;

@@ -31,8 +31,7 @@ impl Desk {
         let apply = center().h(px(dialog_action_height())).px(px(13.)).rounded(px(9.)).bg(rgb(c.accent))
             .child(label("셀 범위 선택", 13., 630., c.button));
         let button = if self.studio().matrix.selection(cx).is_ok() {
-            click(apply, "table-range", cx, Self::select_table_cells)
-                .hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.12)))).active(|n| n.opacity(0.83)).into_any_element()
+            crate::style::primary_button(apply, "table-range", c, cx, Self::select_table_cells).into_any_element()
         } else { apply.opacity(0.42).into_any_element() };
         row().w_full().flex_none().px(px(pad)).py(px(if pad == 22. { 14. } else { 10. }))
             .border_t_1().border_color(rgb(c.line)).child(grow()).child(button)

@@ -163,20 +163,25 @@ impl Desk {
             inner_width * 0.30, inner_width * 0.35, status, inner_width * 0.35 - status,
         ]);
         let width = widths.iter().sum::<f32>();
+        let heading = BarButton::Context(Menu::Rename, "name-columns", 0);
+        let header_hover = self.bar_hover.amount(heading);
         let mut header = row().flex_none().w_full().h(px(row_height)).bg(rgb(mix(c.card,c.line,0.63)))
-            .id("rename-heading").group("rename-head");
+            .id("rename-heading");
         for (slot, name) in ["이전 파일 이름", "새 파일 이름", "상태", "경로"].into_iter().enumerate() {
             let width = widths[slot];
+            let key = BarButton::Context(Menu::Rename, "name-adjust", slot);
+            let over = self.bar_hover.amount(key);
             let handle = center().h_full().w(px(9.)).flex_none().id(("rename-adjust",slot)).cursor_col_resize()
-                .group("rename-handle")
-                .child(div().h(px(row_height - 12.)).w(px(2.)).ml(px(4.))
-                    .group_hover("rename-head", move |n| n.bg(rgb(c.edge)))
-                    .group_hover("rename-handle", move |n| n.bg(rgb(c.accent))))
+                .child(div().h(px(row_height - 12.)).w(px(2.)).ml(px(5.))
+                    .bg(rgb(mix(c.edge, c.accent, over))).opacity(header_hover.max(over)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s,e:&MouseDownEvent,w,cx| {
                     cx.stop_propagation();
                     s.files.widths = Some(widths);
                     if e.click_count > 1 {
-                        let mut widest = caption_width(w, name, 12., 800.);
+                        // The legacy canvas measures at 12px independently of the UI scale.
+                        let face = Lettering { size: 12., weight: 800., spacing: 0., ink: 0 };
+                        let measure = |text: &str| f32::from(face.shape_weighted(text, w).width);
+                        let mut widest = measure(interface::tr(name));
                         for (i, source) in s.files.sources.iter().enumerate() {
                             let result = s.files.preview.rows.get(i);
                             let path;
@@ -186,19 +191,21 @@ impl Desk {
                                 2 => result.map_or("", |r| interface::tr(r.state.text())),
                                 _ => { path = source.path.to_string_lossy(); path.as_ref() }
                             };
-                            widest = widest.max(plain_width(w,value,12.,800.));
+                            widest = widest.max(measure(value));
                             if widest >= 692. { break; }
                         }
-                        s.files.resize(slot, widest.ceil() + 28.);
+                        s.files.resize(slot, (widest.ceil() + 28.).min(720.));
                     } else { s.drag = Some(Drag::RenameWidth(slot, f32::from(e.position.x), width)); }
                     cx.notify();
                 }));
+            let handle = title_hint(self.bar_button(handle, key, cx), "컬럼 너비 조절", c);
             header = header.child(row().w(px(width)).h_full().pl(px(9.)).flex_none()
                 .child(Lettering::listing(11., 620., c.muted)
                     .ellipsis(interface::tr(name).to_owned(), leading(size(11.), 1.35)).flex_1()).child(handle));
         }
+        let header = self.bar_button(header, heading, cx);
         let body = uniform_list("rename-list", dialog.preview.rows.len(),
-            cx.processor(move |s, range:std::ops::Range<usize>, w, _| {
+            cx.processor(move |s, range:std::ops::Range<usize>, w, cx| {
                 let d = &s.files;
                 range.filter_map(|i| {
                     let source = d.sources.get(i)?;
@@ -226,12 +233,14 @@ impl Desk {
                             .child(face.ellipsis(value.clone(), leading(face.size, 1.35))).id(("rename-cell", i * 4 + slot));
                         title_hint(field, value, c)
                     };
-                    Some(row().w_full().h(px(row_height)).border_t_1().border_color(rgb(c.line))
-                        .id(("rename-preview", i)).hover(move |n| n.bg(rgb(c.panel)))
+                    let key = BarButton::Context(Menu::Rename, "name-preview-row", i);
+                    let entry = row().w_full().h(px(row_height)).border_t_1().border_color(rgb(c.line))
+                        .id(("rename-preview", i)).bg(rgb(mix(c.card, c.panel, s.bar_hover.amount(key))))
                         .child(cell(0, source.old.clone(), 12.,480.,c.ink))
                         .child(cell(1, row_data.next.clone(), 12., if good { 600. } else { 480. }, if good { c.accent } else { c.ink }))
                         .child(title_hint(status_cell, status, c))
-                        .child(cell(3, source.path.to_string_lossy().nfc().collect(), 11.,480.,c.muted)))
+                        .child(cell(3, source.path.to_string_lossy().nfc().collect(), 11.,480.,c.muted));
+                    Some(s.bar_button(entry, key, cx))
                 }).collect::<Vec<_>>()
             })).w_full().h(px(viewport - row_height)).smooth_scroll(&dialog.scroll);
         let table = div().w_full().flex_none().id("rename-horizontal")

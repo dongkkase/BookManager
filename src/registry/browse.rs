@@ -224,7 +224,7 @@ impl Desk {
                     s.rebuild_directory();
                     s.schedule_folder_alert(w, cx);
                 }
-                if route == Route::Folder(id) { s.reveal_previous_folder(id); }
+                if route == Route::Folder(id) { s.finish_folder_listing(id, w, cx); }
                 if removed || changed || route == Route::Folder(id) { cx.notify(); }
             });
         }).detach();

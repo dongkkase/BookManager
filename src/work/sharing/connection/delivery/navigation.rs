@@ -83,7 +83,7 @@ impl Desk {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         if mods.platform || mods.control { return false; }
-        if t.peer_focus.is_focused(w) && !t.sending && t.job.is_none() && !state.devices.is_empty() {
+        if t.peer_focus.is_focused(w) && !state.status_failed && !t.sending && t.job.is_none() && !state.devices.is_empty() {
             if let Some(i) = t.peer_cursor() {
                 if key == "tab" { t.close_picker(); return false; }
                 match key {
@@ -161,6 +161,7 @@ fn peer_name(devices: &[Device], index: usize) -> &str {
 
 impl Desk {
     fn toggle_peer_options(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.work.share.direct.status_failed { return; }
         let Some(t) = self.work.share.direct.shipment.as_ref() else { return; };
         t.peer_focus.focus(w, cx);
         let Some(("send-devices", anchor)) = self.sharing_target(w) else { return; };
@@ -178,6 +179,7 @@ impl Desk {
 
     fn select_peer(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let d = &mut self.work.share.direct;
+        if d.status_failed { return; }
         let Some(t) = &mut d.shipment else { return; };
         t.peer_focus.focus(w, cx);
         t.close_picker();
@@ -191,10 +193,11 @@ impl Desk {
     pub(super) fn peer_picker(&self, t: &Dialog, cx: &Context<Self>) -> Div {
         let c = self.c;
         let d = &self.work.share.direct;
-        let running = d.running();
+        let running = !d.status_failed && d.running();
         let tone = if running { c.good } else { c.muted };
-        let status = if running { "연동 켜짐" } else { "연동 꺼짐" };
-        let label_text = t.device.as_ref().map_or_else(|| interface::tr("받을 기기를 선택하세요").to_owned(), |v| v.name.clone());
+        let status = if d.status_failed { "연동 상태 확인 필요" } else if running { "연동 켜짐" } else { "연동 꺼짐" };
+        let label_text = t.device.as_ref().filter(|_| !d.status_failed)
+            .map_or_else(|| interface::tr("받을 기기를 선택하세요").to_owned(), |v| v.name.clone());
         let select = row().w_full().relative().h(px(((interface::size(13.) * 1.44).round() + 16.).max(32.))).pl(px(10.)).pr(px(3.)).gap(px(6.))
             .border_1().border_color(rgb(c.line)).rounded(c.round(8.)).bg(rgb(c.bg))
             .child(line(label_text, 13., 400., c.ink).flex_1().min_w_0()).child(icon("ToolAngleDown", 12., c.ink));

@@ -384,7 +384,7 @@ impl Panel<'_, '_> {
         let open = BarButton::Browse("detail-open", id);
         let more = BarButton::Browse("detail-more", id);
         let h = px(interface::size(28.).max(32.));
-        let fill = mix(c.accent, c.tint, self.desk.bar_hover.amount(open));
+        let fill = c.primary_fill(self.desk.bar_hover.amount(open));
         let expanded = self.desk.menu == Menu::DetailActions(id);
         let extra = if expanded { c.card } else { mix(c.card, c.hover, self.desk.bar_hover.amount(more)) };
         let entry = self.entry;

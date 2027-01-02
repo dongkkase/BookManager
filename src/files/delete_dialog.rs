@@ -59,15 +59,17 @@ impl Desk {
     }
 
     pub(crate) fn can_trash_folder(&self, id: usize, single: bool) -> bool {
-        !self.lib.folders[id].transient && (!self.lib.roots.contains(&id)
-            || !single && self.browser.route == Route::Favorites && self.lib.favorites.contains(&id))
+        self.lib.folders[id].path.file_name().is_some() && (!self.contains_library(id)
+            || !single && self.browser.route == Route::Favorites && self.lib.shared.is_some()
+                && self.lib.roots.contains(&id) && self.lib.favorites.contains(&id))
     }
 
     pub(crate) fn confirm_delete(&mut self, target: Option<Entry>, single: bool, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(link)=self.lib.shared.clone() else {
+        if !self.writable_files() {
             self.message("읽기 전용 서재에서는 파일을 삭제할 수 없습니다.",cx);
             return;
-        };
+        }
+        let link = self.lib.shared.clone();
         if self.opening_book || self.tracking_reader || self.audio.is_some() {
             self.message("열어 둔 책과 오디오 플레이어를 닫아 주세요.",cx);
             return;
@@ -75,29 +77,38 @@ impl Desk {
         let selection=self.browser.selection.active;
         let mut paths=Vec::new();
         let mut favorite_roots = std::collections::HashSet::new();
+        let mut browsed = std::collections::HashSet::new();
         if let Some(entry)=target {
             let entries=if single {vec![entry]}
                 else {catalog::Picker::selected(entry,&self.browser,&self.lib)};
             for e in entries {
                 match e {
-                    Entry::Book(i) if i<self.lib.registered().len()=>{
-                        if let Some(path)=self.lib.path(i) {paths.push(path);}
+                    Entry::Book(i) if i < self.lib.registered().len() || !self.browser.route.reading_list()=>{
+                        if let Some(path) = self.lib.path(i) {
+                            if i >= self.lib.registered().len() { browsed.insert(path.clone()); }
+                            paths.push(path);
+                        }
                     }
                     Entry::Folder(i) if self.can_trash_folder(i, single) => {
                         let path = self.lib.folders[i].path.clone();
                         if self.lib.roots.contains(&i) { favorite_roots.insert(path.clone()); }
+                        if self.lib.folders[i].transient { browsed.insert(path.clone()); }
                         paths.push(path);
                     }
-                    _=>{self.message("등록 루트와 서재 밖 항목은 제외하고 선택하세요.",cx);return;}
+                    _=>{self.message("등록 루트와 상위 폴더를 제외하고 선택하세요.",cx);return;}
                 }
             }
         }
         self.run_job("삭제 대상 확인",w,cx,move|progress|{
-            if let Some(batch)=link.pending_removals(&profile::root())? {return Ok(batch);}
+            if let Some(batch) = match &link {
+                Some(link) => link.pending_removals(&profile::root())?,
+                None => shared::pending_local_removals(&profile::root())?,
+            } { return Ok(batch); }
             anyhow::ensure!(target.is_some(),"정리할 삭제 기록이 없습니다.");
             let mut batch=Batch::prepare(paths,&progress)?;
             for item in &mut batch.items {
                 item.favorite_root = favorite_roots.contains(&item.path);
+                item.browsed = browsed.contains(&item.path);
             }
             batch.selection=selection;
             batch.folder_context = single && matches!(target, Some(Entry::Folder(_)));
@@ -135,7 +146,9 @@ impl Desk {
     }
 
     pub(super) fn apply_deletion(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(link)=self.lib.shared.clone() else {return;};
+        if !self.writable_files() { return; }
+        let link = self.lib.shared.clone();
+        let folders = self.lib.connections();
         let Some(batch)=self.files.deletion.take() else {return;};
         let title=match batch.action {
             Action::Report=>return,
@@ -155,7 +168,7 @@ impl Desk {
         let earlier=batch.count;
         self.run_job(title,w,cx,move|progress|{
             let root=profile::root();
-            link.remove_paths(&root,batch,&progress,|item|{
+            let recycle = |item: &removal::Item| {
                 if test {
                     let bucket=root.join("mock-trash");
                     profile::ensure_private(&bucket)?;
@@ -165,7 +178,11 @@ impl Desk {
                     return engine::move_exclusive(&item.path,&bucket.join(item.path.file_name().unwrap()));
                 }
                 trash::send(&item.path)
-            })
+            };
+            match &link {
+                Some(link) => link.remove_paths(&root, batch, &progress, recycle),
+                None => shared::remove_local_paths(&folders, &root, batch, &progress, recycle),
+            }
         },move|s,(batch,gone),w,cx|{
             if batch.count>earlier {
                 s.work.prune(&gone);
@@ -173,15 +190,24 @@ impl Desk {
                 s.workspace.wishes.retain(|p,_|!gone.includes(p));
                 if let Some(paths)=&mut s.workspace.path_history {paths.retain(|p|!gone.includes(p));}
                 s.workspace.changed=true;
+                if let Route::Folder(id) = s.browser.route {
+                    let path = &s.lib.folders[id].path;
+                    if gone.includes(path) {
+                        let parent = path.ancestors().skip(1).find(|p| !gone.includes(p));
+                        s.files.path_result = Some(PathResult { move_origin: parent.map(|p| p.to_owned()), ..Default::default() });
+                    }
+                }
                 s.files.deleted=Some(batch);
-                s.rescan(w,cx);
+                s.reload_after_file_action(w,cx);
             } else {s.present_delete(batch,w,cx);}
         });
     }
 
     pub fn after_file_deletion(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let Some(batch)=self.files.deleted.take() else {return;};
-        if self.browser.selection.indices.is_empty() && let Some(index)=batch.selection
+        if let Some((_, fallback)) = &mut self.navigation.restore_disk {
+            *fallback = batch.selection;
+        } else if self.browser.selection.indices.is_empty() && let Some(index)=batch.selection
             && let Some(last)=self.browser.entries.len().checked_sub(1) {
             self.choose(index.min(last),false,false,w,cx);
             self.reveal(index.min(last),ScrollStrategy::Nearest);

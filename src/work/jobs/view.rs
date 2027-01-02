@@ -7,6 +7,28 @@ use image::AnimationDecoder;
 mod slide;
 use slide::Tile;
 
+// Only decode new arrivals. Keep the previous, complete strip on screen until
+// all candidates are drawable, including when the same cover has different tags.
+fn decode_cards(cards: &mut [Card]) -> Vec<u64> {
+    let mut shown = cards.iter().filter_map(|card| match &card.image {
+        Some(image @ Thumbnail::Ready(_)) => Some(image.clone()),
+        _ => None,
+    }).collect::<Vec<_>>();
+    let mut rejected = Vec::new();
+    for card in cards {
+        let Some(Thumbnail::Encoded(bytes)) = &card.image else { continue; };
+        let image = std::panic::catch_unwind(|| art::decode_cover((**bytes).clone(), false))
+            .ok().flatten().map(Thumbnail::Ready);
+        if let Some(image) = image && !shown.iter().any(|old| old.same_picture(&image)) {
+            shown.push(image.clone());
+            card.image = Some(image);
+        } else {
+            rejected.push(card.version);
+        }
+    }
+    rejected
+}
+
 #[derive(Clone)]
 struct WorkingFrame {
     picture: art::Picture,
@@ -107,7 +129,7 @@ impl FooterProgress {
 }
 
 pub(super) enum Kind {
-    Files(&'static str),
+    Files(FileJob),
     Tags(TagJob),
     Writer(WriterTask, f32),
     Update(releases::UpdateDialog),
@@ -153,10 +175,18 @@ impl Panel{
     pub(super) fn report(&self, cx: &App)->serde_json::Value{
         let n=self.signal.snapshot();
         let custom = self.custom.as_ref().map(|file| file.read(cx).probe(cx));
+        let mut pictures = Vec::<&art::Picture>::new();
+        for image in self.cards.iter().filter_map(Tile::picture) {
+            if !pictures.iter().any(|other| other.size(0) == image.size(0) && other.as_bytes(0) == image.as_bytes(0)) {
+                pictures.push(image);
+            }
+        }
         serde_json::json!({"mode":format!("{:?}",self.mode),"update":matches!(self.kind,Kind::Update(_)),"reduced":self.reduced,
             "frames":self.animation.as_ref().map_or_else(|| custom.as_ref().map_or(0, |v| v.1), |a| a.frames.len()),
             "customImage":custom.map(|v| v.0),"count":self.cards.len(),
-            "images":self.cards.iter().filter(|tile|tile.texture.is_some()).count(),
+            "images":self.cards.iter().filter_map(Tile::picture).count(),
+            "distinctImages":pictures.len(),
+            "jackets":self.cards.iter().map(|tile| tile.item.version).collect::<Vec<_>>(),
             "focused":self.focused, "visibleFocus":self.focus_visible, "over":self.stop_hovered, "current":self.current_name(),"cancelled":n.stopped,"finishing":n.finishing,
             "fraction":n.fraction(),"footer":self.footer(),"uptime":self.start.elapsed().as_millis()})
     }
@@ -297,7 +327,21 @@ impl Panel{
             None => {}
         }
         let title = match self.kind {
-            Kind::Files(title) => title,
+            Kind::Files(FileJob::Named(title)) => title,
+            Kind::Files(FileJob::LoadQueue(tab)) => {
+                if n.stopped { return interface::tr("중단 처리 중...").to_owned(); }
+                return match tab {
+                    Tab::Metadata => interface::tr("메타데이터 분석 중...").to_owned(),
+                    Tab::Tools if n.total > 0 => interface::translated!("파일 확인 중 {}/{}", n.done.min(n.total), n.total),
+                    Tab::Tools => interface::tr("이미지를 불러오는 중…").to_owned(),
+                    _ => interface::tr("목록을 불러오는 중입니다...").to_owned(),
+                };
+            }
+            Kind::Files(FileJob::SaveCovers(total)) => {
+                if n.stopped { return interface::tr("현재 파일 완료 후 중단합니다").to_owned(); }
+                if total <= 1 { return interface::tr("표지 저장 중…").to_owned(); }
+                return interface::translated!("표지 저장 중 {}/{}", n.done.min(total), total);
+            }
             Kind::Tags(task) => return task.message(n),
             Kind::Update(_) => "업데이트 준비",
             Kind::Writer(task, _) => task.caption(),
@@ -342,61 +386,65 @@ impl Panel{
     fn synchronize(&mut self,w:&mut Window,cx:&mut Context<Self>){
         let elapsed=self.start.elapsed();
         if self.refresh_status() { cx.notify(); }
-        if !self.status.stopped && let Some(feed)=&self.signal.feed{
-            let (mode,cards)=feed.lock().unwrap_or_else(|e|e.into_inner()).visible(self.signal.elapsed());
-            if self.mode!=mode || !cards.iter().map(|v|v.version).eq(self.cards.iter().map(|c|c.item.version)){
-                self.mode=mode;
-                self.update_cards(cards,w,cx);
+        if !self.status.stopped && !self.decoding && let Some(feed) = &self.signal.feed {
+            let (mode, mut cards) = feed.lock().unwrap_or_else(|e| e.into_inner()).visible(self.signal.elapsed());
+            if self.mode != mode {
+                self.mode = mode;
+                self.update_cards(Vec::new(), w, cx);
+                if let Some(old) = self.leaving.take() { old.release(w, cx); }
                 cx.notify();
+            }
+            if !cards.iter().map(|v| v.version).eq(self.cards.iter().map(|c| c.item.version)) {
+                for card in &mut cards {
+                    if let Some(old) = self.cards.iter().find(|t| t.item.version == card.version) {
+                        card.image.clone_from(&old.item.image);
+                    }
+                }
+                if cards.iter().any(|c| matches!(c.image, Some(Thumbnail::Encoded(_)))) {
+                    self.decode(cards, w, cx);
+                } else {
+                    self.update_cards(cards, w, cx);
+                    cx.notify();
+                }
             }
         }
         self.retire_card(w, cx);
-        if !self.decoding && self.cards.iter().any(|c| c.pending) {
-            self.decode(w,cx);
-        }
-        if !self.cards.iter().any(Tile::visible) && let Some(a)=&self.animation{
+        if self.cards.is_empty() && let Some(a)=&self.animation{
             let index=a.at(elapsed);
             if self.index!=index{self.index=index;cx.notify();}
         }
     }
 
-    fn decode(&mut self,w:&mut Window,cx:&mut Context<Self>){
-        let pending = self.cards.iter().filter(|c| c.pending).filter_map(|tile| {
-            let Thumbnail::Encoded(bytes) = tile.item.image.as_ref()? else { return None; };
-            Some((tile.item.version, bytes.clone()))
-        }).collect::<Vec<_>>();
-        self.decoding=true;
-        let work=cx.background_spawn(async move{
-            pending.into_iter().map(|(id,bytes)|{
-                let picture=std::panic::catch_unwind(||art::decode_cover((*bytes).clone(),false)).ok().flatten();
-                (id,picture)
-            }).collect::<Vec<_>>()
+    fn decode(&mut self, mut cards: Vec<Card>, w: &mut Window, cx: &mut Context<Self>) {
+        self.decoding = true;
+        let work = cx.background_spawn(async move {
+            let rejected = decode_cards(&mut cards);
+            (cards, rejected)
         });
-        cx.spawn_in(w,async move|weak,cx|{
-            let decoded=work.await;
-            let _=weak.update_in(cx,|s,w,cx|{
-                if s.closed{return;}
-                s.decoding=false;
-                for (version,picture) in decoded{
-                    if let Some(tile)=s.cards.iter_mut().find(|t|t.item.version==version){
-                        if picture.is_none(){
-                            tile.item.image=None;
-                            if let Some(feed)=&s.signal.feed{
-                                feed.lock().unwrap_or_else(|e|e.into_inner()).failed(version);
-                            }
-                        }
-                        if let Some(old) = tile.decoded(picture) {
-                            cx.drop_image(old, Some(w));
-                        }
-                    }
+        cx.spawn_in(w, async move |weak, cx| {
+            let (cards, rejected) = work.await;
+            let _ = weak.update_in(cx, |s, w, cx| {
+                s.decoding = false;
+                if s.closed || s.signal.stopped() { return; }
+                let Some(feed) = &s.signal.feed else { return; };
+                let current = {
+                    let mut rail = feed.lock().unwrap_or_else(|e| e.into_inner());
+                    for &id in &rejected { rail.failed(id); }
+                    // A new phase or an in-place cover update supersedes the old batch.
+                    rejected.is_empty() && rail.current().iter().map(|c| c.version).eq(cards.iter().map(|c| c.version))
+                };
+                if current {
+                    s.update_cards(cards, w, cx);
+                    cx.notify();
+                } else {
+                    s.synchronize(w, cx);
                 }
-                cx.notify();
             });
         }).detach();
     }
 
     fn visual(&self,width:f32,height:f32,w:&mut Window,cx:&App)->Div{
-        if !self.cards.iter().any(Tile::visible) {
+        if self.cards.is_empty() {
             let size=150f32.min(width*0.38).min(height*0.21);
             let mut box_=center().size(px(size));
             if let Some(image) = &self.custom {
@@ -523,7 +571,7 @@ impl Panel{
 
     fn file_details(&self, width: f32, w: &Window) -> Option<Div> {
         let n = &self.status;
-        if n.archive_index.is_some() {
+        if n.archive_index.is_some() || matches!(self.kind, Kind::Files(FileJob::LoadQueue(Tab::Organizer | Tab::Renamer | Tab::Metadata))) {
             return None;
         }
         let scanning = self.mode != Mode::Files;

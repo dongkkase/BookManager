@@ -71,6 +71,11 @@ impl Desk {
             "count":state.rows.len(),"saved":state.saved.len(),"changed":state.dirty(),
             "order":tokens,"groups":groups.len(),"cursor":state.cursor,"active":state.active,
             "warning":state.warning.is_some(),"clear":self.menu==Menu::ClearDuplicates,
+            "maintenanceError":self.prefs.maintenance_error.is_some(),
+            "cacheCleared":self.status.as_deref().and_then(|text|text.strip_prefix(interface::tr("중복 매칭 캐시가 초기화되었습니다.")))
+                .and_then(|text|text.strip_prefix(" (")?.strip_suffix(')')?.parse::<usize>().ok()),
+            "indexUpdated":self.status.as_deref().is_some_and(|text|text.starts_with(
+                interface::tr("대상 폴더의 변경사항을 확인하고 인덱스를 최신 상태로 갱신했습니다."))),
             "compact":self.preference_compact(),"frame":[self.width,self.height],
             "rootCount":self.lib.registrations.len(),
             "sideBySide":state.preview.bounds().left()>=state.list.bounds().right(),
@@ -86,6 +91,11 @@ impl Desk {
 
     pub(in crate::preferences) fn exercise_folder_preferences(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
+        if op=="confirm-clear" {
+            assert!(self.menu==Menu::ClearDuplicates && self.prefs.confirming_library_cache());
+            self.clear_matches(w,cx);
+            return;
+        }
         if op=="cancel-clear" {
             assert!(self.menu==Menu::ClearDuplicates);
             self.menu=Menu::None;

@@ -12,7 +12,7 @@ static VOLUME:LazyLock<Regex>=LazyLock::new(||Regex::new(concat!(
     r"|[0-9]+(?:\.[0-9]+)?(?:\s*[~-]\s*[0-9]+(?:\.[0-9]+)?)?\s*(?:권|화|장|편|부|vol|ch|ep).*",
     r"|[0-9]+(?:\.[0-9]+)?\s*)$")).unwrap());
 
-fn series(path:&Path)->String {
+pub(crate) fn series(path:&Path)->String {
     let stem=path.file_stem().unwrap_or_default().to_string_lossy().nfc().collect::<String>();
     let clean=JUNK.replace_all(&stem,"");
     VOLUME.replace(&clean,"").trim().replace(['\\','/',':','*','?','"','<','>','|'],"_")
@@ -226,7 +226,7 @@ impl Draft {
                             // destination matches a file that was only in the plan.
                             change.to=c.alternative.clone();
                         } else if !c.planned {
-                            if self.target.is_some() { preserved.push(result.len()); }
+                            preserved.push(result.len());
                             result.push(Change {from:c.other.clone(),to:c.alternative.clone(),version:c.version.clone()});
                         }
                     }

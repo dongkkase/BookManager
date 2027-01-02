@@ -12,6 +12,16 @@ pub(crate) fn moving(cx: &App) -> bool {
     cx.try_global::<Active>().is_some_and(|active| active.0.iter().any(|run| run.strong_count() > 0))
 }
 
+pub(crate) fn panel_moving(handle: &ScrollHandle, w: &Window, cx: &App) -> bool {
+    let window = w.window_handle().window_id();
+    let panel = Viewport::Panel(handle.clone());
+    cx.try_global::<Active>().is_some_and(|active| {
+        active.0.iter().filter_map(Weak::upgrade).any(|run| {
+            run.window == window && !run.stopped.get() && run.handle.same_region(&panel)
+        })
+    })
+}
+
 #[cfg(feature = "visual-checks")]
 #[derive(Default)]
 pub(crate) struct Samples(pub Vec<f32>);

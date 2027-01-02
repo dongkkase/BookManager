@@ -262,7 +262,7 @@ impl Desk {
                 move |s, w, cx| s.set_reading_progress(vec![book], change, w, cx));
         }
         items.separator();
-        let editable = self.lib.local && id < self.lib.registered().len();
+        let editable = self.lib.local && path.is_some();
         items.add(3, ("SupportStar", "평점 수정", ""), editable, false, move |s, w, cx| s.rate_book(id, w, cx));
         items.add(4, ("ContextFileLines", "메타데이터 수정", ""), self.lib.local && path.is_some(), false, move |s, w, cx| {
             if let Some(p) = &path { s.receive_work(work::Tab::Metadata, vec![p.clone()], false, w, cx); }
@@ -284,8 +284,7 @@ impl Desk {
         });
         match target {
             Entry::Folder(id) => {
-                let dir = &self.lib.folders[id];
-                let editable = shared && !dir.transient;
+                let editable = self.can_rename_folder(id);
                 items.add(0, ("ContextFolderOpen", "폴더 열기", ""), true, false, move |s, w, cx| s.enter_folder(id, w, cx));
                 items.progress(target, single, local);
                 let favorite = self.lib.favorites.contains(&id);
@@ -319,7 +318,7 @@ impl Desk {
                     else { s.read(id, w, cx); }
                 });
                 items.progress(target, single, local && readable);
-                if id < self.lib.registered().len() && local {
+                if local && path.is_some() && (!list || id < self.lib.registered().len()) {
                     items.add(14, ("SupportStar", "평점 수정", ""), true, false, move |s, w, cx| s.rate_book(id, w, cx));
                     items.separator();
                 }
@@ -334,7 +333,7 @@ impl Desk {
             Entry::Folder(id) => {
                 items.separator();
                 let multiple = !single && self.browser.selection.indices.len() > 1;
-                let editable = shared && self.can_trash_folder(id, single);
+                let editable = self.writable_files() && self.can_trash_folder(id, single);
                 let favorites = self.browser.route == Route::Favorites && !single;
                 let title = if multiple { "선택한 항목 삭제" }
                     else if favorites { "폴더 삭제" } else { "폴더 삭제 (Del)" };
@@ -342,7 +341,7 @@ impl Desk {
                     move |s, w, cx| s.confirm_delete(Some(target), single, w, cx));
             }
             Entry::Book(id) => {
-                if !list && shared && id < self.lib.registered().len() {
+                if !list && self.writable_files() && self.lib.path(id).is_some() {
                     let mixed = self.browser.selection.indices.iter()
                         .any(|&i| matches!(self.browser.entries.get(i), Some(Entry::Folder(_))));
                     if !mixed {

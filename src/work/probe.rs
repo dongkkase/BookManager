@@ -66,6 +66,8 @@ impl Desk {
         result["tabIcons"] = serde_json::json!(self.work.transfer.tab_icons.iter().filter_map(|icon| icon.get())
             .map(|r| [r.left(), r.right(), r.size.height].map(f32::from)).collect::<Vec<_>>());
         result["previewSizes"] = serde_json::json!(self.work.previews.each_ref().map(|v| v.rendered_size.get()));
+        result["filteredPreviews"] = serde_json::json!([0, 1].map(|slot|
+            self.archive_preview(slot).image.is_some() && self.work.previews[slot].filtered.get()));
         if self.menu == Menu::Commands {
             result["commandSelection"] = serde_json::json!(self.work.command.read(cx).selection_offsets());
         }

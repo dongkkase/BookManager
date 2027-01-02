@@ -17,6 +17,8 @@ pub(crate) enum Scope {
     Library{root:PathBuf,priority:Option<PathBuf>,metadata:bool,force:bool},
     Folder{root:PathBuf,dir:PathBuf,recursive:bool},
     Books(Vec<PathBuf>),
+    // Only explicit "Update files" selections can be outside registered roots.
+    Previews(Vec<PathBuf>),
 }
 
 #[derive(Default,Debug)]
@@ -53,19 +55,27 @@ fn live(checked: Option<i64>, now: i64) -> bool {
 impl Stage<'_> {
     // Sample cached covers while comparing the index, after discovery. Opening
     // books for this animation would double the work on a first scan.
-    fn sample(&self, index: usize, entry: &Entry) {
-        if (index >= 6 && !index.is_multiple_of(128)) || !self.progress.needs_library_sample() {
-            return;
-        }
-        let cached = self.db.query_row(
-            "SELECT coalesce(nullif(cover_override_path,''),thumb_path) FROM files
-             WHERE path IN (?1,?2) ORDER BY path=?1 DESC LIMIT 1",
-            params![entry.path, entry.path.nfc().collect::<String>()], |r| r.get::<_, String>(0),
-        ).ok();
+    fn sample(&self, index: usize, entry: &Entry, known: Option<&str>) {
+        if index >= 32 && !index.is_multiple_of(32) { return; }
+        if !self.progress.needs_library_sample() { return; }
+        let cached;
+        let name = match known {
+            Some(name) => Some(name),
+            None => {
+                cached = self.db.query_row(
+                    "SELECT coalesce(nullif(cover_override_path,''),thumb_path) FROM files
+                     WHERE path IN (?1,?2) ORDER BY path=?1 DESC LIMIT 1",
+                    params![entry.path, entry.path.nfc().collect::<String>()], |r| r.get::<_, String>(0),
+                ).ok();
+                cached.as_deref()
+            }
+        };
+        // As in the shelf snapshot, a relocated library may have a basename or
+        // the old absolute path. Never open a path outside the current cache.
         let folder = self.link.0.source.join("thumbnails");
-        let path = cached.as_deref().map(Path::new)
-            .filter(|path| path.parent() == Some(&folder) && !folder.is_symlink());
-        self.progress.cached_preview(Path::new(&entry.path), path);
+        let path = name.and_then(|s| Path::new(s).file_name())
+            .filter(|_| !folder.is_symlink()).map(|file| folder.join(file));
+        self.progress.cached_preview(Path::new(&entry.path), path.as_deref());
     }
 
     fn check_idle(&self,path:&str)->Result<()> {
@@ -125,7 +135,11 @@ fn index(db:&Connection,root:&str)->Result<HashMap<String,(String,u64,f64)>> {
     Ok(values)
 }
 
-fn previous(roots:&[PathBuf],targets:Vec<PathBuf>,report:&mut Report,stage:&mut Stage,strict:bool)->Result<Vec<Entry>> {
+#[derive(Clone, Copy, PartialEq)]
+enum Input { Index, Registered, Preview }
+
+fn previous(roots:&[PathBuf],targets:Vec<PathBuf>,report:&mut Report,stage:&mut Stage,input:Input)->Result<Vec<Entry>> {
+    let strict = input != Input::Index;
     let mut files=Vec::new();
     let mut seen=HashSet::new();
     let mut checked=HashSet::new();
@@ -135,7 +149,13 @@ fn previous(roots:&[PathBuf],targets:Vec<PathBuf>,report:&mut Report,stage:&mut 
             stage.progress.mark("기존 색인과 대조",&path.file_name().unwrap_or_default().to_string_lossy(),i,targets.len());
         }
         let path=PathBuf::from(key(path)?);
-        ensure!(roots.iter().any(|r|path.starts_with(r)),"등록된 라이브러리의 도서를 선택하세요.");
+        if input == Input::Preview {
+            ensure!(supported(&path), "일반 도서 파일을 선택하세요.");
+            ensure!(!path.starts_with(&stage.link.0.source) && !path.starts_with(&stage.link.0.backup),
+                "서재 데이터 폴더를 확인하세요.");
+        } else {
+            ensure!(roots.iter().any(|r|path.starts_with(r)),"등록된 라이브러리의 도서를 선택하세요.");
+        }
         let parent=path.parent().context("도서 위치를 확인하세요.")?;
         if !checked.contains(parent) {
             let mut safe=true;
@@ -154,7 +174,7 @@ fn previous(roots:&[PathBuf],targets:Vec<PathBuf>,report:&mut Report,stage:&mut 
         if seen.insert(path.clone()) {
             match Entry::read(&path) {
                 Ok(entry) => {
-                    if !strict { stage.sample(i, &entry); }
+                    if !strict { stage.sample(i, &entry, None); }
                     files.push(entry);
                 }
                 Err(e) if strict=>return Err(e),
@@ -188,7 +208,7 @@ fn prepare_index(db:&Connection,files:&[Entry],old:&mut HashMap<String,(String,u
         spelling.execute([&e.path])?;
         if cfg!(target_os="macos") && !e.path.is_ascii() {spelling.execute([e.path.nfc().collect::<String>()])?;}
         if let Some((_,bytes,ms))=old.remove(&e.path) {
-            if !e.same(bytes,ms) {report.updated+=1;} else {stage.sample(i, e);}
+            if !e.same(bytes,ms) {report.updated+=1;} else {stage.sample(i, e, None);}
         } else {report.added+=1;}
     }
     batch.commit()?;
@@ -282,7 +302,9 @@ impl Shared {
         let mut signature=String::new();
         let mut optimize=false;
         let force;
-        let mut files=match scope {
+        let preview = matches!(&scope, Scope::Previews(_));
+        let selected = preview || matches!(&scope, Scope::Books(_));
+        let files=match scope {
             Scope::Library{root,priority,metadata,force:all}=>{
                 stage.progress.library_stage(metadata);
                 let path=key(&root)?;
@@ -300,7 +322,7 @@ impl Shared {
                 let mut old=index(db,&path)?;
                 let mut entries=if metadata {
                     ensure!(!old.is_empty(),"먼저 라이브러리 목록을 갱신하세요.");
-                    previous(std::slice::from_ref(&root),old.into_keys().map(PathBuf::from).collect(),&mut report,stage,false)?
+                    previous(std::slice::from_ref(&root),old.into_keys().map(PathBuf::from).collect(),&mut report,stage,Input::Index)?
                 } else {
                     let mut walk=Walk::collect(&root,priority.as_deref(),stage)?;
                     signature=disk::fingerprint(&walk.files);
@@ -323,17 +345,18 @@ impl Shared {
                 tree=Some(walk);
                 files
             }
-            Scope::Books(targets)=>{
+            Scope::Books(targets) | Scope::Previews(targets) => {
                 ensure!(!targets.is_empty(),"갱신할 도서를 선택하세요.");
                 force=true;
-                previous(roots,targets,&mut report,stage,true)?
+                let source = if preview { Input::Preview } else { Input::Registered };
+                previous(roots, targets, &mut report, stage, source)?
             }
         };
         report.total=files.len();
         if tree.is_some() && refresh.is_none() { stage.progress.library_stage(true); }
         let covers=extract::prepare(db,&files,force,optimize,stage,&mut report)?;
         if let Some(walk)=&tree {walk.verify(stage)?;}
-        for (i,f) in files.drain(..).enumerate() {
+        for (i,f) in files.iter().enumerate() {
             if i.is_multiple_of(256) {
                 stage.tick()?;
                 stage.progress.mark("변경된 도서 확인",f.name(),i,report.total);
@@ -350,6 +373,27 @@ impl Shared {
         let at=now();
         if let Some(refresh)=refresh {
             refresh.save(&tx,&key(&self.0.source)?,&at,&mut report)?;
+        } else if selected && paths::has(&tx, "dup_target_index", "full_path")? {
+            // A just-moved or newly listed book may not have an index entry.
+            // Add only the selected paths, without rescanning their siblings.
+            let mut add = tx.prepare("INSERT INTO dup_target_index(full_path,target_folder,name,size,mtime)
+                SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS
+                (SELECT 1 FROM dup_target_index WHERE full_path IN (?1,?6))")?;
+            let mut changed = Vec::new();
+            for entry in &files {
+                let path = Path::new(&entry.path);
+                // A cached disk preview is not library membership.
+                let Some(root) = roots.iter().filter(|r| path.starts_with(r)).max_by_key(|r| r.components().count()) else {
+                    ensure!(preview, "등록된 라이브러리의 도서를 선택하세요.");
+                    continue;
+                };
+                if add.execute(params![entry.path, key(root)?, entry.name(), entry.size, entry.modified,
+                    entry.path.nfc().collect::<String>()])? > 0 {
+                    changed.push(path);
+                }
+            }
+            report.added += changed.len();
+            tree::refresh(&tx, roots, &changed, "refresh")?;
         } else if let (Some(walk),Some(root))=(tree,&stage.root) {
             let nfc=root.nfc().collect::<String>();
             let dir=Path::new(root);
@@ -381,6 +425,7 @@ impl Shared {
                 WHERE library_path=?1 AND last_checked_at=?3 AND status='scanning'",params![root,at,stage.last])?==1,
                 "갱신 요청이 변경되었습니다.");
         }
+        drop(files);
         if report.processed>0 {extract::apply(&tx)?;}
         self.verify_paths()?;
         settings.commit(||Ok(tx.commit()?))?;

@@ -71,7 +71,7 @@ impl Draft {
 }
 
 impl Request {
-    fn convert(&self,link:&Shared,root:&Path,cover:Cover,job:&Job)->Result<Saved> {
+    fn convert(&self,link:&Shared,root:&Path,cover:Cover,job:&Job,edit:ReaderEdit)->Result<Saved> {
         let source=&self.path;
         let path=target(&link.read()?,source)?;
         let mut batch=Batch::default();
@@ -83,7 +83,7 @@ impl Request {
         })?;
         batch.outputs[0].pages=pages;
         check(source,&self.stamp)?;
-        link.publish(root,batch,job,|tx|{
+        link.publish_with_access(root,batch,job,Some(edit),|tx|{
             self.draft.verify(tx,source)?;
             check(source,&self.stamp)?;
             let stamp=identity(&path)?.context("변환한 CBZ가 없습니다.")?;
@@ -107,7 +107,9 @@ impl Request {
         let options=self.options;
         let method=options.method(path);
         ensure!(!job.stopped(),"작업 중단");
-        check(path,stamp)?;
+        let edit = ReaderEdit::cover(root, path)?;
+        ensure!(identity(path)?.as_ref() == Some(stamp), "{}",
+            crate::interface::tr("편집 중 원본 파일이 변경되었습니다. 파일을 목록에서 제거한 뒤 다시 추가해 주세요."));
         crate::files::engine::check_parent(path)?;
         ensure!(![root,&link.0.source,&link.0.backup].iter().any(|base|snapshot::key(path).starts_with(snapshot::key(base))),
             "앱 데이터 폴더의 파일은 변경할 수 없습니다.");
@@ -116,7 +118,7 @@ impl Request {
         draft.verify(&link.read()?,path)?;
         draft.change=Change::Set(self.image.clone());
         let cover=if method==Method::Linked {Cover::local(link,&self.image)?} else {Cover::prepare(link,draft,path)?};
-        if method==Method::Convert {return self.convert(link,root,cover,job);}
+        if method==Method::Convert {return self.convert(link,root,cover,job,edit);}
         let related=if let Some(hash)=&draft.hash {
             ensure!(text::digest(path,stamp,job)?==*hash,"TXT 내용이 변경되었습니다.");
             text::related(&link.read()?,path,hash,job)?
@@ -138,7 +140,7 @@ impl Request {
             Some(file) => file.cover_backup()?,
             None => None,
         };
-        let result=link.write_linked(Some(root),|tx,local|{
+        let result=link.write_checked(Some(&edit),None,|tx,local|{
             draft.verify(tx,path)?;
             check(path,stamp)?;
             ensure!(!job.stopped(),"작업 중단");

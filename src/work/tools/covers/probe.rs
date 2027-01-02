@@ -133,6 +133,10 @@ impl Desk {
                 self.work.tools.covers.options.renumber=true;
             }
             "organize-tool-confirm"=>self.art_confirm(w,cx),
+            "organize-tool-confirm-stop" => {
+                self.art_confirm(w, cx);
+                self.stop_during_first_cover(cx);
+            }
             "organize-tool-result"=>self.pop(Menu::ArtDone,w,cx),
             _=>panic!("unhandled cover fixture"),
         }

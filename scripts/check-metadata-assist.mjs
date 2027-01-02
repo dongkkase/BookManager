@@ -13,11 +13,22 @@ export async function checkMetadataAssist({ step }) {
     const send = async action => (await inspect('organize-meta-api-assist-' + action)).assist;
     const key = async name => (await inspect('organize-key-meta-' + name)).assist;
     const dismiss = async () => (await inspect('organize-key-escape')).assist;
+    const escapeAndReopen = async () => {
+        const { work } = await step('organize-keys-escape');
+        assert.equal(work.menu, 'None');
+        assert.equal(work.metadata.current, initial.current);
+        assert.equal(work.metadata.draft, initial.draft);
+        return (await inspect('organize-meta-api')).assist;
+    };
 
-    assert.equal((await send('translate')).sent, 'ko');
+    const translating = await send('translate');
+    assert.equal(translating.sent, 'ko');
     assert.equal((await key('down')).sent, 'ko');
     assert.equal((await send('translate')).sent, 'ko');
-    assert.equal((await dismiss()).sent, null);
+    const restored = await escapeAndReopen();
+    assert.equal(restored.sent, null);
+    assert.ok(restored.viewport[1] > 0);
+    assert.deepEqual(translating.viewport, restored.viewport);
     await send('translate');
     const late = await inspect('organize-meta-api-assist-late');
     assert.equal(late.index, 1);
@@ -27,7 +38,7 @@ export async function checkMetadataAssist({ step }) {
     await send('translate');
     assert.equal((await send('replace')).cached, false);
     await send('translate');
-    assert.equal((await send('cancel')).cached, false);
+    assert.equal((await send('reopen')).cached, false);
     assert.equal((await send('english')).sent, 'en');
     const reply = await send('reply');
     assert.ok(reply.translation && reply.translated && reply.cached && reply.source);
@@ -42,11 +53,18 @@ export async function checkMetadataAssist({ step }) {
 
     const missing = await send('empty');
     assert.ok(missing.error && !missing.sent);
-    assert.equal((await send('identify')).sent, 'cover');
-    assert.equal((await dismiss()).sent, null);
+    const identifying = await send('identify');
+    assert.equal(identifying.sent, 'cover');
+    assert.deepEqual(identifying.viewport, restored.viewport);
+    assert.equal((await escapeAndReopen()).sent, null);
+    await send('identify');
+    assert.equal((await send('reopen')).candidates, 0);
     await send('identify');
     const failed = await send('error');
     assert.ok(failed.error && !failed.sent && !failed.candidates);
+    await send('identify');
+    const empty = await send('no-candidates');
+    assert.ok(empty.error && empty.noCandidates && !empty.sent && !empty.candidates);
     await send('identify');
     assert.equal((await send('reply')).candidates, 3);
     assert.equal((await key('down')).selected, 1);
@@ -99,5 +117,5 @@ export async function checkMetadataAssist({ step }) {
     assert.equal(back.work.metadata.search.searchTerm, 'Sample');
     assert.ok(back.work.metadata.results > 0);
     assert.equal((await step('organize-key-escape')).work.menu, 'None');
-    console.log('메타데이터 · 표시 언어에 따른 즉시 번역·원문 전환, 표지 원제 요청과 취소, 늦은 응답 폐기와 후보 키보드 조작을 확인했습니다.');
+    console.log('메타데이터 · 즉시 번역·원문 전환, 번역·원제 요청 중 Esc로 닫기, 다시 연 뒤 늦은 응답 폐기와 후보 키보드 조작을 확인했습니다.');
 }

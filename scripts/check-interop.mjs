@@ -35,7 +35,7 @@ async function verify() {
         mkdirSync(source, { mode: 0o700 });
         const db = library.getConnection();
         const song = join(folder, 'spoken.wav');
-        const selection = { organize: true, samples: { 'sample-wav': song } };
+        const selection = { organize: true, samples: { 'sample-wav': song, epub: join(folder, 'Fourth.epub') } };
         for (const file of readdirSync(join(root, 'examples/books'))) {
             const format = extname(file).slice(1);
             if (!['pdf', 'epub'].includes(format)) continue;
@@ -170,6 +170,25 @@ async function verify() {
                     assert.deepEqual(toggled.rendering, {cpu, restart:false, unsaved:true});
                     const saved = await prefs('apply');
                     assert.deepEqual(saved.rendering, {cpu, restart:true, unsaved:false});
+                    assert.equal(saved.restartChoice, false);
+                    if (index === 0) {
+                        const declined = await prefs('press-enter');
+                        assert.ok(declined.open && declined.restartChoice === null && declined.restarts === 0);
+                        await prefs('accel');
+                        const reverted = await prefs('apply');
+                        assert.equal(reverted.rendering.restart, false);
+                        assert.equal(reverted.restartChoice, false);
+                        assert.equal((await prefs('press-right')).restartChoice, true);
+                        const dismissed = await prefs('press-escape');
+                        assert.ok(dismissed.open && dismissed.restartChoice === null && dismissed.restarts === 0);
+                        await prefs('accel');
+                        assert.equal((await prefs('apply')).restartChoice, false);
+                        await prefs('press-enter');
+                    } else {
+                        assert.equal((await prefs('press-tab')).restartChoice, true);
+                        const request = await prefs('press-enter');
+                        assert.ok(!request.open && request.restarts === 1);
+                    }
                     assert.equal(JSON.parse(readFileSync(settingsPath, 'utf8')).hardware_acceleration, cpu);
                 }
                 await quit();
@@ -218,6 +237,32 @@ async function verify() {
             await checkActionMenus({step});
         }
         assert.equal((await checkJournal()).seconds, 128);
+        {
+            const goal = async key => (await step('organize-keys-' + key)).controls;
+            await goal('focus-goal');
+            assert.equal((await goal('enter')).journal.input, 0);
+            await goal('up');
+            await goal('tab');
+            await goal('up');
+            const stored = db.prepare('SELECT books, minutes FROM reading_monthly_goals WHERE month=?');
+            assert.equal(stored.get(month), undefined);
+            db.exec("CREATE TRIGGER reject_goal BEFORE INSERT ON reading_monthly_goals BEGIN SELECT RAISE(ABORT, 'test write failure'); END");
+            try {
+                const failed = (await goal('enter')).journal;
+                assert.ok(failed.saveFailed && failed.edit);
+                assert.deepEqual(failed.values, ['1', '1']);
+                assert.deepEqual(failed.goal, [0, 0]);
+                assert.equal(stored.get(month), undefined);
+            } finally {
+                db.exec('DROP TRIGGER reject_goal');
+            }
+            assert.equal((await goal('up')).journal.saveFailed, true);
+            const saved = await goal('enter');
+            assert.equal(saved.control, 'goal');
+            assert.ok(!saved.journal.error && !saved.journal.edit);
+            assert.deepEqual(saved.journal.goal, [1, 120]);
+            assert.deepEqual(stored.get(month), { books: 1, minutes: 120 });
+        }
         assert.equal((await step('organize-month')).journal.syncedSeconds, 70);
         console.log('달력 · 기기 중복과 이전 통계를 제외하고 두 앱의 일별·월별 수치가 일치했습니다.');
         for (const op of ['address', 'go-to', 'invert', 'remember', 'revisit', 'recalled', 'groups', 'fold', 'expand', 'layout', 'layout-save', 'layout-right', 'rescan', 'layout-check']) await step('organize-' + op);
@@ -1339,7 +1384,9 @@ async function verify() {
         assert.equal(otherBooks.checked, 2);
         assert.equal(otherBooks.art.append, false);
         assert.equal((await step('organize-tool-image')).work.tools.art.missing, 0);
-        assert.deepEqual((await step('organize-tool-confirm')).work.tools.art.results, [2, 0, 0]);
+        const otherCovers = (await step('organize-tool-confirm')).work;
+        assert.deepEqual(otherCovers.tools.art.results, [2, 0, 0]);
+        assert.equal(otherCovers.log.completionCues, coversSaved.work.log.completionCues + 1);
         const updatedArchive = new Zip(volume2);
         assert.deepEqual(updatedArchive.readFile('0000.png'), page);
         assert.equal(updatedArchive.getEntries().filter(v => v.entryName.endsWith('.png')).length, originalPages + 1);
@@ -1391,6 +1438,40 @@ async function verify() {
         const renumber = (await step('organize-keys-shift-tab')).controls;
         assert.deepEqual([renumber.control, renumber.controlId], ['art-switch', 1]);
         assert.equal((await step('organize-keys-tab')).controls.control, 'build-version');
+        {
+            const beforeCoverStop = readFileSync(volume2);
+            const untouchedBook = readFileSync(fourth);
+            const staged = (await step('organize-tool-drop')).work.tools;
+            assert.equal(staged.checked, 2);
+            assert.equal(staged.art.missing, 0);
+            await step('organize-tool-append');
+            const partial = (await step('organize-tool-confirm-stop')).work;
+            assert.deepEqual(partial.tools.art.results, [1, 0, 1]);
+            assert.ok(partial.log.cancelled);
+            assert.equal(partial.log.completionCues, otherCovers.log.completionCues);
+            assert.ok(!readFileSync(volume2).equals(beforeCoverStop));
+            assert.ok(readFileSync(fourth).equals(untouchedBook));
+            await step('organize-enter');
+            await step('organize-tool-art-restart');
+        }
+        {
+            const beforeComic = readFileSync(volume2);
+            const beforeOpenBook = readFileSync(fourth);
+            await step('epub');
+            const books = (await step('organize-tool-drop')).work.tools;
+            assert.equal(books.checked, 2);
+            assert.equal(books.art.missing, 0);
+            await step('organize-tool-append');
+            const mixed = (await step('organize-tool-confirm')).work;
+            assert.deepEqual(mixed.tools.art.results, [1, 1, 0]);
+            assert.equal(mixed.log.firstError, '읽던 위치와 책갈피를 보존하려면 이 책의 뷰어를 닫은 뒤 저장해 주세요.');
+            assert.ok(!readFileSync(volume2).equals(beforeComic));
+            assert.ok(readFileSync(fourth).equals(beforeOpenBook));
+            assert.equal((await step('next')).page.index, 1);
+            assert.equal((await step('close')).active, false);
+            await step('organize-enter');
+            await step('organize-tool-art-restart');
+        }
         assert.equal((await step('organize-tool-back')).work.tools.tool, 'Home');
         console.log('표지 도구 · 혼합 전달과 추가·교체·취소, 그룹과 개별 후보, 내부 선택, 4개 형식 저장과 기존 정보 보존을 확인했습니다.');
         {
@@ -3927,6 +4008,10 @@ async function verify() {
             await checkPadding(2);
             assert.equal((await run('service-pointer-click-minus')).port, port - 1);
             assert.equal((await run('service-pointer-click-plus')).port, port);
+            const stepped = await key('shift-down');
+            assert.equal(stepped.portEntry.value, port - 1);
+            assert.equal(stepped.portEntry.selected, false);
+            assert.equal((await key('shift-up')).portEntry.value, port);
             assert.equal((await key('shift-tab')).control, 'show-password');
             assert.ok(!(await key('space')).masked);
             assert.equal((await key('shift-tab')).focus, 4);
@@ -4212,10 +4297,13 @@ async function verify() {
             assert.equal((await step('organize-keys-shift-r')).work.menu, 'Rename');
             await step('organize-org-star');
             const corrected = await step('organize-enter');
-            assert.deepEqual(corrected.work.organizerFocus.proposed, ['모험★ 01권.cbz']);
             const original = join(inbox, '모험 01권.zip');
             const originalBytes = readFileSync(original);
             const target = join(folder, '(미완) 모험', '모험★ 01권.cbz');
+            const preview = corrected.work.organizerFocus;
+            assert.deepEqual(preview.proposed, [basename(target)]);
+            assert.deepEqual(preview.titles, preview.proposed);
+            assert.equal(preview.firstRow.trail[1].at(-1), '(미완) 모험');
             const backup = join(inbox, 'bak');
             const journal = join(temp, 'rust', 'outputs.pending.json');
             for (const [file, detail, cues] of [[backup, /백업/, 1], [journal, /outputs\.pending\.json/, 2]]) {
@@ -4256,7 +4344,10 @@ async function verify() {
             assert.equal(saved.next, 1);
             assert.ok(!existsSync(original));
             assert.deepEqual(readFileSync(join(backup, basename(original))), originalBytes);
-            assert.deepEqual(new Zip(target).readFile('001.png'), image);
+            const savedPaths = db.prepare("SELECT path FROM files WHERE path LIKE '%★%.cbz'").all()
+                .map(row => row.path);
+            assert.deepEqual(savedPaths, [library.normalizeFilePath(target)]);
+            assert.deepEqual(new Zip(readFileSync(target)).readFile('001.png'), image);
             await step('organize-key-escape');
             await quit();
             launch();

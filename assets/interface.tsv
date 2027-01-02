@@ -409,7 +409,7 @@ AI 표지 검색	AI cover search	AI 表紙検索
 등록한 서재에 표시할 책이 없습니다	No books in this library	この本棚に表示できる本がありません
 폴더에 책을 넣고 새로고침하거나 다른 폴더를 추가하세요.	Add books to the folder and refresh, or add another folder.	フォルダーに本を入れて更新するか、別のフォルダーを追加してください。
 이어서 읽기	Continue reading	続きを読む
-최근 읽은 책을 확인하고 있습니다	Checking your recent books	最近読んだ本を確認中
+최근 읽은 항목을 불러오는 중...	Loading recently read items...	最近読んだ項目を読み込み中...
 아직 읽기 기록이 없습니다	No reading history yet	読書履歴はまだありません
 서재에서 책을 열면 이곳에서 이어 읽을 수 있습니다.	Open a book in your library to continue reading here.	本棚から本を開くと、ここで続きを読めます。
 계속 듣기	Resume listening	続きを聴く
@@ -735,7 +735,7 @@ BookManager 정보	About BookManager	BookManager について
 ↑ ↓   이동       Enter   열기       Esc   닫기	↑ ↓   Move       Enter   Open       Esc   Close	↑ ↓   移動       Enter   開く       Esc   閉じる
 저장하지 않은 편집 내용이 있어 기존 작업을 유지합니다.	The current task is still open because it has unsaved edits.	未保存の編集があるため現在の作業を維持します。
 화면·도구·명령 찾기	Find a screen, tool or command	画面・ツール・コマンドを検索
-작업할 파일을 분석하고 있습니다	Analyzing files	ファイルを解析中
+메타데이터 분석 중...	Analyzing metadata...	分析中...
 추가할 파일이 없어 기존 목록을 유지합니다.	No new files. The current list has been kept.	追加できるファイルがないため現在の一覧を維持します。
 먼저 도서나 폴더를 선택하세요.	Choose a book or folder first.	先に本またはフォルダーを選んでください。
 대상 경로 확인	Check destination	移動先を確認
@@ -1476,7 +1476,9 @@ UTF-8 BOM으로 저장하고 있습니다	Saving as UTF-8 with BOM	UTF-8（BOM �
 편집 준비	Preparing to edit	編集を準備
 폴더 변경 확인	Checking folder changes	フォルダの変更を確認
 폴더와 도서 확인	Checking folders and books	フォルダと本を確認
-표지를 저장하고 있습니다	Saving covers	表紙を保存中
+표지 저장 중…	Saving cover…	表紙を保存中…
+표지 저장 중 {}/{}	Saving covers {}/{}	表紙を保存中 {}/{}
+현재 파일 완료 후 중단합니다	Stopping after the current file finishes	現在のファイルの処理後に中止します
 프로젝트 검증과 복구 기록	Verifying the project and writing recovery data	プロジェクトを検証して復旧情報を記録
 프로젝트 저장	Save project	プロジェクトを保存
 프로젝트를 저장하고 있습니다	Saving the project	プロジェクトを保存中
@@ -1843,7 +1845,8 @@ YouTube에서 보기	Watch on YouTube	YouTube で視聴
 취소선을 저장했습니다.	Strikethrough saved.	取り消し線を保存しました。
 하이라이트를 저장했습니다.	Highlight saved.	ハイライトを保存しました。
 돌아가기	Go back	戻る
-외부 링크를 열까요?	Open an external link?	外部リンクを開きますか？
+외부 링크 열기	Open external link	外部リンクを開く
+브라우저에서 외부 링크를 열까요?	Open this external link in your browser?	外部リンクをブラウザで開きますか？
 그림을 불러오는 중	Loading image	画像を読み込み中
 그림을 열 수 없습니다.	Unable to open the image.	画像を開けません。
 신국판	Shinguk	新菊判
@@ -2029,7 +2032,7 @@ Esc   닫기	Esc   Close	Esc   閉じる
 등록 경로를 복사했습니다.	Registered path copied.	登録先のパスをコピーしました。
 읽기 전용 서재에서는 파일을 삭제할 수 없습니다.	Files cannot be deleted in a read-only library.	読み取り専用の書庫ではファイルを削除できません。
 열어 둔 책과 오디오 플레이어를 닫아 주세요.	Close open books and the audio player.	開いている本とオーディオプレーヤーを閉じてください。
-등록 루트와 서재 밖 항목은 제외하고 선택하세요.	Exclude library roots and items outside the library.	登録ルートと書庫外の項目を除いて選択してください。
+등록 루트와 상위 폴더를 제외하고 선택하세요.	Exclude library roots and their parent folders.	登録ルートとその上位フォルダーを除いて選択してください。
 삭제한 항목 {}개를 서재에서 정리했습니다.	Removed {} deleted items from the library.	削除済みの項目 {} 件を書庫から取り除きました。
 삭제 {}개  ·  실패 {}개  ·  건너뜀 {}개	{} deleted  ·  {} failed  ·  {} skipped	削除 {} 件  ·  失敗 {} 件  ·  スキップ {} 件
 파일 {}개 · 폴더 {}개{}	{} files · {} folders{}	ファイル {} 件 · フォルダー {} 件{}
@@ -2050,6 +2053,7 @@ Esc   닫기	Esc   Close	Esc   閉じる
 새 이름을 확인하세요.	Check the new name.	新しい名前を確認してください。
 미리보기 {} × {}	Preview {} × {}	プレビュー {} × {}
 등록 루트를 제외한 항목을 선택하세요.	Select items other than library roots.	登録ルート以外の項目を選択してください。
+환경설정에서 대상 라이브러리를 먼저 등록해주세요.	Please register target library in settings first.	環境設定で対象ライブラリを先に登録してください。
 이름 중복  {} / {}	Name conflict  {} / {}	名前の重複  {} / {}
 이번 선택에서 중복	Duplicate in selection	選択項目内の重複
 이미 대상 폴더에 있음	Already at destination	移動先に存在
@@ -2065,7 +2069,7 @@ Esc   닫기	Esc   Close	Esc   閉じる
 같은 출력 경로나 잘못된 파일명입니다.	Duplicate output path or invalid file name.	出力先が重複しているか、ファイル名が無効です。
 저장 확장자를 확인하세요.	Check the output extension.	保存する拡張子を確認してください。
 경로를 읽을 수 없습니다.	Cannot read the path.	パスを読み取れません。
-등록된 파일끼리 또는 폴더 하나만 선택하세요.	Select registered files or a single folder.	登録済みファイルまたはフォルダー 1 つを選択してください。
+파일끼리 또는 폴더 하나만 선택하세요.	Select files or a single folder.	ファイルのみ、またはフォルダー 1 つを選択してください。
 복원 {}개 · 실패 {}개 · 중단 {}개. 남은 파일의 현재 이름과 변경 여부를 확인하세요.	{} restored · {} failed · {} stopped. Check the names and status of remaining files.	復元 {} 件 · 失敗 {} 件 · 中止 {} 件。残りのファイル名と変更状態を確認してください。
 {}개 항목의 경로를 변경했습니다.	Updated paths for {} items.	{} 件のパスを変更しました。
 {}개의 항목을 라이브러리로 이동했습니다.	Moved {} items to the library.	{} 個のアイテムをライブラリに移動しました。
@@ -2617,6 +2621,7 @@ CBR은 RAR로 저장합니다. 7Z 변환 시 압축 파일 주석은 제외됩�
 미등록	Not registered	未登録
 붙여넣기	Paste	貼り付け
 1024부터 65535까지의 포트를 입력하세요.	Enter a port from 1024 to 65535.	1024〜65535のポートを入力してください。
+포트 번호는 1024부터 65535 사이여야 합니다.	Port must be between 1024 and 65535.	ポート番号は1024から65535の間で指定してください。
 만료되었거나 취소된 등록 요청입니다.	Registration expired or was canceled.	登録リクエストは期限切れまたはキャンセル済みです。
 같은 그룹 TXT {}권의 표지를 변경했습니다. 저장 전에 확인하세요.	Updated covers for {} TXT books in the group. Review before saving.	同じグループのTXT {}冊の表紙を変更しました。保存前にご確認ください。
 일괄 편집란에 적용할 값을 입력하세요.	Enter a value in the batch editor.	一括編集欄に値を入力してください。
@@ -2651,10 +2656,11 @@ CBR은 RAR로 저장합니다. 7Z 변환 시 압축 파일 주석은 제외됩�
 입력	Input	入力
 불러오는 중…	Loading…	読み込み中…
 일치하는 항목이 없습니다. 직접 입력할 수 있습니다.	No matches. You can type a value.	一致する項目がありません。直接入力できます。
-검색 설정에서 {} 키를 등록하세요.	Add the {} key in search settings.	検索設定で{}キーを登録してください。
-해당 파일의 표지를 불러오고 있습니다…	Loading the cover…	表紙を読み込み中…
+환경설정에서 {} API 키를 입력해주세요.	Enter the {} API key in Settings.	設定で{} APIキーを入力してください。
+AI가 표지에서 신뢰할 수 있는 제목 정보를 찾지 못했습니다.	AI could not identify reliable title information from the cover.	AIが表紙から信頼できるタイトル情報を特定できませんでした。
+AI가 웹 검색 결과로 표지의 제목을 검증하지 못했습니다.	AI could not verify the cover title against web search results.	AIがウェブ検索結果で表紙のタイトルを検証できませんでした。
+선택할 수 있는 제목 후보가 없습니다.	No title candidates are available.	選択できるタイトル候補がありません。
 표지를 읽을 수 없습니다.	Cannot read the cover.	表紙を読み込めません。
-{} 응답을 기다리고 있습니다…	Waiting for {}…	{}の応答を待っています…
 웹 검색 대조 · 자료 {}건	Web cross-check · {} sources	ウェブ検索で照合 · 資料{}件
 정확하게 일치	Exact match	完全一致
 제목 전체가 검색어와 같은 결과만 표시합니다.	Only show results whose entire title matches the search term.	タイトル全体が検索語と一致する結果だけを表示します。
@@ -2751,7 +2757,7 @@ TXT는 본문을 유지하고 서재 DB에 저장합니다.	TXT changes are save
 표지를 확인한 뒤 저장하세요.	Check the cover before saving.	表紙を確認してから保存してください。
 먼저 저장할 파일을 체크하세요.	Check the files to save first.	先に保存するファイルを選択してください。
 파일 한 개를 선택하세요.	Select one file.	ファイルを1件選択してください。
-도서명 검색	Search by title	書名検索
+작품 제목을 입력하세요...	Enter title to search...	作品タイトルを入力してください...
 검색 또는 직접 입력	Search or type	検索または直接入力
 연결 해제된 기기	Disconnected device	接続解除済みデバイス
 모바일 요청	Mobile request	モバイルからの要求
@@ -2816,7 +2822,8 @@ PC의 원본은 그대로 유지됩니다. 받을 기기의 남은 저장 공간
 리디브 연동을 켜고 기기 등록용 QR을 만들었습니다.	Enabled Readive and generated a device registration QR code.	Readive連携をオンにして登録用QRコードを作成しました。
 독서 기록을 저장했습니다. F5로 서재를 새로 고치세요.	Reading history saved. Press F5 to refresh the library.	読書履歴を保存しました。F5で書庫を更新してください。
 리디브 연동 서버가 종료되었습니다.	Readive server stopped.	Readive連携サーバーが停止しました。
-기기 목록을 갱신하지 못했습니다.	Could not refresh the device list.	デバイス一覧を更新できませんでした。
+리디브 연동 상태를 확인하지 못했습니다.	Could not check the Readive connection.	Readive連携の状態を確認できませんでした。
+연동 상태 확인 필요	Connection needs checking	連携状態の確認が必要です
 기기 등록을 해제했습니다.	Device unregistered.	登録を解除しました。
 등록 정보가 변경되었거나 해제에 실패했습니다. 다시 확인하세요.	Registration changed or removal failed. Check again.	登録情報の変更または解除の失敗です。再確認してください。
 전자책 앱에서 라이브러리와 독서 목록을 탐색합니다.	Browse libraries and reading lists in e-book apps.	電子書籍アプリでライブラリと読書リストを閲覧します。
@@ -3166,7 +3173,7 @@ ZIP 재압축	Recompress ZIP	ZIPを再圧縮
 분리된 한글 파일명을 검사하고 있습니다	Scanning decomposed Hangul names	分解ハングルの名前を検査中
 파일을 받을 도구를 먼저 선택하세요.	Choose a tool to receive files first.	先にファイルを受け取るツールを選択してください。
 대기 중인 파일 요청이 많습니다. 작업이 끝난 뒤 다시 시도하세요.	Too many files queued. Try again after processing.	待機中の要求が多いため、処理後に再試行してください。
-표지를 확인하고 있습니다	Checking cover	表紙を確認中
+파일 확인 중 {}/{}	Checking files {}/{}	ファイルを確認中 {}/{}
 이미지 파일 한 개를 끌어 놓아 주세요.	Drop one local image file.	画像ファイルを1つドロップしてください。
 지원하지 않는 파일 {}개를 제외했습니다.	Skipped {} unsupported files.	未対応のファイル{}件を除外しました。
 지원하는 파일이 없어 기존 작업 목록을 유지합니다.	No supported files. Current queue kept.	対応ファイルがないため作業リストを維持します。
@@ -3832,6 +3839,7 @@ CSS 적용	Apply CSS	CSS適用
 배경색 HEX	Background HEX	背景色HEX
 안쪽 여백 0~32	Padding 0–32	内側余白 0〜32
 세로 정렬	Vertical align	縦位置
+컬럼 너비 조절	Resize column width	列幅を調整
 시작 열 너비 (px)	First column width (px)	開始列の幅 (px)
 열 너비 적용	Apply width	列幅適用
 비우면 너비 자동	Blank for auto	空欄で自動幅
@@ -3973,6 +3981,15 @@ DB 경로를 확인하세요.	Check the DB path.	DBパスを確認してくだ�
 전체 비우고 추가	Clear and add	クリアして追加
 {}개 분석 완료	Analyzed {} items	{}件解析済み
 OpenAI 낭독용 API 키를 확인하세요.	Check the OpenAI speech API key.	OpenAI読み上げ用APIキーを確認してください。
+설정 > 음성 읽기 > TTS API에서 OpenAI TTS API Key를 입력하세요.	Enter an OpenAI TTS API Key in Settings > Read aloud > TTS API.	設定 > 読み上げ > TTS APIでOpenAI TTS API Keyを入力してください。
+설정 > 음성 읽기 > TTS API에서 Google TTS 인증 정보를 입력하세요.	Enter Google TTS credentials in Settings > Read aloud > TTS API.	設定 > 読み上げ > TTS APIでGoogle TTS認証情報を入力してください。
+Google TTS 서비스 계정 인증에 실패했습니다. 서비스 계정 JSON과 Cloud Text-to-Speech 권한을 확인하세요.	Google TTS service account authentication failed. Check the service account JSON and Cloud Text-to-Speech permissions.	Google TTSサービスアカウント認証に失敗しました。サービスアカウントJSONとCloud Text-to-Speech権限を確認してください。
+OpenAI TTS API Key가 올바르지 않습니다.	The OpenAI TTS API Key is invalid.	OpenAI TTS API Keyが正しくありません。
+Google TTS 사용량 한도에 도달했습니다. 결제 또는 사용량 제한을 확인하세요.	Google TTS usage limit has been reached. Check billing or usage limits.	Google TTSの利用上限に達しました。請求または利用制限を確認してください。
+OpenAI TTS 사용량 한도에 도달했습니다. 결제 또는 사용량 제한을 확인하세요.	OpenAI TTS usage limit has been reached. Check billing or usage limits.	OpenAI TTSの利用上限に達しました。請求または利用制限を確認してください。
+클라우드 음성 서비스에 연결할 수 없습니다.	Could not connect to the cloud speech service.	クラウド音声サービスに接続できません。
+지원되는 음성, 입력 길이와 언어를 확인하세요.	Check the supported voices, input length and language.	対応する音声、入力の長さと言語を確認してください。
+음성 서비스가 응답하지 않았습니다. 잠시 후 다시 시도하세요.	The speech service did not respond. Try again later.	音声サービスから応答がありません。しばらくしてからもう一度お試しください。
 Google 서비스 계정 JSON 또는 JSON 파일의 전체 경로를 사용하세요.	Use Google service account JSON or the full path to the JSON file.	GoogleサービスアカウントJSONか、そのフルパスを使用してください。
 중단하고 임시 파일을 정리하는 중	Stopping and cleaning temporary files	中断して一時ファイルを整理中
 설치와 검증을 마쳤습니다.	Installed and verified.	インストールと検証が完了しました。
@@ -3981,6 +3998,8 @@ Google 서비스 계정 JSON 또는 JSON 파일의 전체 경로를 사용하세
 모델 검증 중	Verifying model	モデル検証中
 모델 다운로드	Downloading model	モデルをダウンロード中
 모델 파일 확인	Checking model files	モデルファイルを確認中
+Supertonic 3 모델 설치가 완료되었습니다.	The Supertonic 3 model has been installed.	Supertonic 3モデルをインストールしました。
+Supertonic 3 모델 설치 실패: {}	Failed to install the Supertonic 3 model: {}	Supertonic 3モデルのインストールに失敗しました: {}
 모델 내려받기	Download model	モデルのダウンロード
 압축 해제 및 파일 검증	Extract and verify files	展開とファイル検証
 설치 마무리	Finishing installation	インストール完了処理
@@ -4188,6 +4207,9 @@ BookManager와 포함된 구성요소의 라이선스 정보를 확인합니다.
 관리할 라이브러리 대상 폴더를 추가하세요. (등록된 폴더는 중복 검사에도 사용됩니다.)	Add target folders for the library. (Registered folders are also used for duplicate checks.)	管理するライブラリ対象フォルダを追加してください。(登録されたフォルダは重複検査にも使用されます。)
 NAS나 대용량 드라이브의 폴더를 지정할 수 있습니다.	You can specify folders on a NAS or high-capacity drive.	NASや大容量ドライブのフォルダを指定できます。
 대상 폴더의 변경사항을 확인하고 인덱스를 최신 상태로 갱신했습니다.	Checked for changes and updated the index to the latest state.	対象フォルダーの変更を確認し、インデックスを最新の状態に更新しました。
+인덱스 갱신 실패: {}	Failed to update index: {}	インデックス更新失敗: {}
+중복 매칭 캐시가 초기화되었습니다.	Duplicate match cache has been cleared.	重複一致キャッシュがクリアされました。
+중복 캐시 초기화 실패: {}	Failed to clear duplicate cache: {}	重複キャッシュの初期化に失敗しました: {}
 라이브러리가 없습니다	No libraries	ライブラリがありません
 이미 등록된 라이브러리입니다.	This library is already registered.	このライブラリは登録済みです。
 별칭과 그룹 이름은 256자 이내로 입력하세요.	Use up to 256 characters for the alias and group name.	別名とグループ名は256文字以内で入力してください。
@@ -4211,6 +4233,10 @@ JPEG 압축과 WebP 변환에 적용할 품질입니다. 권장 범위는 80~85%
 다중 스레드 (Threads)	Multi-threads	マルチスレッド (Threads)
 동시에 처리할 작업 수입니다. 값을 높이면 CPU 사용량이 늘어납니다. 이 기기에서는 시스템 여유를 남기도록 최대 {}개까지 사용할 수 있습니다.	The number of tasks to process at the same time. Higher values increase CPU usage. This device allows up to {} to leave capacity for the system.	同時に処理する作業数です。値を上げるとCPU使用率が増えます。この端末では、システムの余裕を残すために最大{}件まで使用できます。
 하드웨어 가속 사용	Use hardware acceleration	ハードウェアアクセラレーションを使用
+재시작 확인	Restart Required	再起動の確認
+하드웨어 가속 설정이 변경되었습니다.	The hardware acceleration setting has changed.	ハードウェアアクセラレーションの設定が変更されました。
+변경사항을 적용하려면 프로그램을 다시 시작해야 합니다. 지금 재시작하시겠습니까?	Restart the program to apply the change. Restart now?	変更を適用するには再起動が必要です。今すぐ再起動しますか？
+앱을 자동으로 다시 시작하지 못했습니다. 직접 종료한 뒤 다시 열어 주세요.	Automatic restart failed. Quit the app and open it again.	自動で再起動できませんでした。アプリを終了してから、もう一度開いてください。
 화면이 깜빡이거나 표시 오류가 있으면 꺼 보세요.	Try turning this off if the screen flickers or displays incorrectly.	画面がちらつく場合や正しく表示されない場合はオフにしてください。
 작업 기록	Operation history	作業履歴
 압축 파일 구조 정리, 내부 파일명 변경, 메타데이터 관리의 변경 내역을 작업한 파일 폴더의 BookManager.operations.bmlog 하나에 계속 추가합니다. 텍스트 편집기로 열 수 있습니다.	Append changes from Archive Organizer, Inner Renamer, and Metadata Manager to one BookManager.operations.bmlog file in each processed file’s folder. Open it with a text editor.	圧縮ファイルの構造整理、内部ファイル名変更、メタデータ管理の変更履歴を、処理したファイルのフォルダーごとに1つのBookManager.operations.bmlogへ追記します。テキストエディターで開けます。
@@ -4553,6 +4579,8 @@ CSV 내보내기	Export CSV	CSV エクスポート
 검색어와 필터, 정렬을 초기화했습니다.	Search, filters, and sorting have been reset.	検索語、絞り込み、並べ替えをリセットしました。
 등록된 컬렉션이 없습니다. 새 컬렉션을 만들어 보세요.	No collections yet. Create a collection to get started.	コレクションがありません。新しく作成してください。
 목록에 파일이나 폴더가 없습니다.	No files or folders in this list.	この一覧にファイル・フォルダーはありません。
+목표를 저장하지 못했습니다. 다시 시도해 주세요.	Could not save goals. Please try again.	目標を保存できませんでした。再試行してください。
+다른 창에서 월간 목표를 변경했습니다. F5로 다시 확인하세요.	Monthly goals changed in another window. Press F5 to refresh.	別のウィンドウで月間目標が変更されました。F5キーで再読み込みしてください。
 정렬 방향	Sort direction	並び順
 모든 형식	All types	すべての形式
 전체 기간	All time	全期間
@@ -5477,6 +5505,9 @@ DB 전용	DB only	DBのみ
 기존 {}페이지 중 처음 {}페이지를 표시합니다.	Of the {} existing pages, only the first {} are shown.	既存の{}ページのうち、先頭の{}ページを表示しています。
 16 MiB와 6,400만 픽셀 이하인 이미지를 선택하세요.	Select an image up to 16 MiB and 64 million pixels.	16 MiB、6,400万ピクセル以下の画像を選択してください。
 표지를 저장했습니다.	Cover saved.	表紙を保存しました。
+읽던 위치와 책갈피를 보존하려면 이 책의 뷰어를 닫은 뒤 저장해 주세요.	Close this book in the viewer before saving to preserve reading positions and bookmarks.	読書位置とブックマークを保持するため、この本のビューアーを閉じてから保存してください。
+편집 중 원본 파일이 변경되었습니다. 파일을 목록에서 제거한 뒤 다시 추가해 주세요.	The source file changed. Remove it from the list and add it again.	編集中に原本が変更されました。一覧から削除して再度追加してください。
+표지 저장이 끝난 뒤 이 책을 다시 열어 주세요.	Open this book again when the cover has finished saving.	表紙の保存が完了してから、この本をもう一度開いてください。
 저장 파일	Saved file	保存ファイル
 백업	Backup	バックアップ
 너비 (px)	Width (px)	幅 (px)

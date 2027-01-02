@@ -173,8 +173,8 @@ impl Manager {
     fn button(&self,id:impl Into<ElementId>,title:&'static str,cmd:Command,primary:bool,cx:&Context<Self>)->Stateful<Div> {
         let c=self.colors;
         center().flex_none().h(px(32.)).px(px(12.)).rounded(px(7.)).bg(rgb(if primary {c.accent}else{c.soft}))
-            .child(label(title,12.,600.,if primary {0xffffff}else{c.ink}))
-            .id(id).cursor_pointer().hover(|n|n.opacity(0.8))
+            .child(label(title,12.,600.,if primary {c.button}else{c.ink}))
+            .id(id).cursor_pointer().hover(move |n| n.bg(rgb(if primary { c.primary_fill(1.) } else { c.hover })))
             .on_click(cx.listener(move|s,_,w,cx|s.act(cmd,w,cx)))
     }
 

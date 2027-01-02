@@ -3,6 +3,23 @@ use super::*;
 use serde_json::Value;
 
 impl Desk{
+    pub(in crate::work) fn stop_during_first_cover(&self, cx: &mut Context<Self>) {
+        assert!(self.automated);
+        let job = self.work.job.as_ref().unwrap().signal.clone();
+        cx.background_spawn(async move {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(5) {
+                let state = job.snapshot();
+                if state.finishing || state.stopped { return; }
+                if state.phase == "표지 저장" && state.total > 1 {
+                    job.cancel();
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }).detach();
+    }
+
     pub(crate) fn exercise_writer_progress(&mut self, op: &str, w: &mut Window, cx: &mut Context<Self>) -> Option<Keystroke> {
         assert!(self.automated && self.in_studio());
         match op {
@@ -157,7 +174,15 @@ impl Desk{
                             let mut data=Vec::new();
                             let image=image::RgbaImage::from_raw(size.width.0 as u32,size.height.0 as u32,pixels).unwrap();
                             image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data,80).encode_image(&image::DynamicImage::ImageRgba8(image)).unwrap();
-                            p.preview(Path::new(&format!("Sample-{:02}.epub",i+1)),Some(data));
+                            p.preview(Path::new(&format!("Sample-{:02}.epub", i + 1)), Some(data.clone()));
+                            if matches!(i, 1 | 4) {
+                                // Repeated jackets must not consume a slide interval per JPEG comment.
+                                data.splice(2..2, [0xff, 0xfe, 0x00, 0x04, b'B', 0]);
+                                for n in 1..=12 {
+                                    data[7] = n;
+                                    p.preview(Path::new(&format!("Sample-copy-{i}-{n}.epub")), Some(data.clone()));
+                                }
+                            }
                         }
                     }
                     "broken"=>p.preview(Path::new("Sample-01.epub"),Some(vec![1,2,3])),

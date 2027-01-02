@@ -174,14 +174,13 @@ fn shell(c: Colors) -> Div {
 }
 
 impl Desk {
-    fn preview_column(&self) -> Div {
+    fn preview_column(&self, cx: &Context<Self>) -> Div {
         let q = &self.work.queues[1];
         let file = q.active.and_then(|n| q.files.get(n));
         let c = self.c;
         let compact = self.width <= 1200. || self.height <= 810.;
         let mut left = shell(c).h_full().flex_none().w(relative(0.21)).min_w(px(190.)).max_w(px(340.)).p(px(12.));
         for (i, (symbol, text)) in [("BookOpen", "표지 미리보기"), ("ImageOutline", "내부 파일 미리보기")].into_iter().enumerate() {
-            let preview = self.archive_preview(i);
             let mut caption = center().w_full().gap(px(6.)).mt(px(8.)).flex_none();
             let size = if compact { 11. } else { 12. };
             let mut target = String::new();
@@ -191,7 +190,7 @@ impl Desk {
                     caption = caption.child(line(filename(&f.path), size, 500., c.muted));
                 } else if let Some(p) = f.pages.rows.get(f.pages.active) {
                     target = f.members[p.member].name.clone();
-                    caption = caption.child(line(pages::base(&target).to_owned(), size, 500., c.muted))
+                    caption = caption.child(line(pages::base(&target).to_owned(), 12., 500., c.muted))
                         .child(label(format!("· {} / {}", f.pages.active + 1, f.pages.rows.len()), size, 500., c.muted).flex_none());
                 }
             }
@@ -200,7 +199,7 @@ impl Desk {
             }
             let mut frame = center().flex_1().min_h_0().max_h(px(300.)).w_full().overflow_hidden().bg(rgb(c.soft))
                 .rounded(px(9.)).p(px(if compact { 5. } else { 12. }));
-            if let Some(picture) = preview.picture() {
+            if let Some(picture) = self.archive_picture(i) {
                 frame = frame.child(picture);
             } else {
                 frame = frame.child(div().relative().h_full().aspect_ratio(0.75).max_w_full()
@@ -211,15 +210,16 @@ impl Desk {
             }
             let title = center().flex_none().w_full().gap(px(6.)).mt(px(2.)).mb(px(9.))
                 .child(icon(symbol, 15., c.accent)).child(line(text, 13., interface::list_weight(640.), c.ink));
-            #[cfg(feature = "visual-checks")]
-            let frame = {
-                let size = self.work.previews[i].rendered_size.clone();
-                frame.on_children_prepainted(move |children, _, _| {
-                    if let Some(child) = children.first() {
-                        size.set([child.size.width, child.size.height].map(f32::from));
+            let size = self.work.previews[i].rendered_size.clone();
+            let entity = cx.entity_id();
+            let frame = frame.on_children_prepainted(move |children, w, _| {
+                if let Some(child) = children.first() {
+                    let bounds = [child.size.width, child.size.height].map(f32::from);
+                    if size.replace(bounds) != bounds {
+                        w.on_next_frame(move |_, cx| cx.notify(entity));
                     }
-                })
-            };
+                }
+            });
             left = left.child(title).child(frame)
                 .child(title_hint(caption.id(("preview-caption", i)), target, c));
         }
@@ -676,7 +676,7 @@ impl Desk {
                 + if tight { 2. * (interface::size(28.).max(30.) + 13.) } else { 0. };
             let tables = col().flex_1().h_full().gap(px(12.)).child(self.archive_table(w, cx)).child(self.page_table(w, cx));
             let split = row().absolute().inset_0().gap(px(if self.width <= 1200. || self.height <= 810. { 9. } else { 12. }))
-                .child(self.preview_column()).child(tables);
+                .child(self.preview_column(cx)).child(tables);
             // Intrinsic image dimensions must not push the run bar below a tall window.
             div().relative().w_full().flex_grow(1.).min_h(px(min_height)).child(split)
         };

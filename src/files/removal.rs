@@ -12,6 +12,9 @@ pub struct Item {
     // Only the Favorites context menu can request recycling a registered root.
     #[serde(default)]
     pub(crate) favorite_root: bool,
+    // Set only for a disk item explicitly included in the confirmation.
+    #[serde(default)]
+    pub(crate) browsed: bool,
     #[cfg(unix)]
     change:(i64,i64),
 }
@@ -27,7 +30,7 @@ impl Item {
             ensure!(m.dev()==path.parent().unwrap().metadata()?.dev(),"마운트 지점은 삭제할 수 없습니다.");
             (m.ctime(),m.ctime_nsec())
         };
-        Ok(Self {path,version,favorite_root:false,#[cfg(unix)] change})
+        Ok(Self {path,version,favorite_root:false,browsed:false,#[cfg(unix)] change})
     }
 
     pub fn verify(&self)->Result<()> {

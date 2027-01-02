@@ -1,6 +1,22 @@
 use super::*;
 
 impl Desk {
+    pub(crate) fn exercise_thumb_drag(bounds: Bounds<Pixels>, x: Pixels, inside: bool, w: &mut Window) {
+        let start = point(x, bounds.top() + px(10.));
+        let position = point(x, bounds.bottom() + px(if inside { -5. } else { 8. }));
+        w.on_next_frame(move |w, cx| {
+            w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                position: start, button: MouseButton::Left, click_count: 1, ..Default::default()
+            }), cx);
+            w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
+                position, pressed_button: Some(MouseButton::Left), ..Default::default()
+            }), cx);
+            w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                position, button: MouseButton::Left, click_count: 1, ..Default::default()
+            }), cx);
+        });
+    }
+
     pub(crate) fn exercise_number_step(op: &str, rect: Bounds<Pixels>, w: &mut Window) {
         let press = op.ends_with("-press");
         let release = op.ends_with("-release");
@@ -170,12 +186,14 @@ impl Desk {
                 || self.menu == Menu::None && op == "space" && self.keys.groups[Area::Details as usize].active(w)
                     .is_some_and(|b| matches!(b.name(), "side-clear" | "side-actions"))
                 || matches!(self.menu, Menu::DetailActions(_)) && op == "bar-detail-metadata"
-                || matches!(self.menu, Menu::FolderContext(..)) && matches!(op, "bar-context-name" | "bar-context-name-over" | "bar-context-move")
+                || matches!(self.menu, Menu::FolderContext(..)) && matches!(op, "bar-context-name" | "bar-context-name-over" | "bar-context-move" | "bar-context-trash")
                 || shelf && op == "bar-nav-back" && !self.browser.back.is_empty()
                 || shelf && op == "bar-nav-forward" && !self.browser.forward.is_empty()
+                || self.menu.context_parent() && op == "drag-context-scroll"
+                || matches!(self.menu, Menu::Context(_) | Menu::FolderContext(..)) && matches!(op, "bar-context-read" | "bar-context-reset")
                 || matches!(self.menu, Menu::Context(_)) && matches!(op,
                     "bar-context-location" | "bar-context-location-over" | "bar-context-name" | "bar-context-name-over"
-                    | "bar-context-trash" | "bar-context-trash-over")
+                    | "bar-context-trash" | "bar-context-trash-over" | "bar-context-move" | "bar-context-undo" | "bar-context-refresh" | "bar-context-series" | "bar-context-rating")
                 || self.menu.shelf_popup() && matches!(op,
                     "bar-context-add-over" | "bar-context-tools-over" | "bar-context-child")
                 || self.keys.pointer_context && matches!(self.menu, Menu::RootLists(_)
@@ -243,8 +261,9 @@ impl Desk {
                     && self.keys.active(w).is_some_and(|b| matches!(b.name(),
                         "notes-filter" | "compact-notes" | "sort-notes" | "note-month" | "note-all-months" | "reset-notes" | "note-expand"));
                 let dashboard = self.browser.route == Route::Dashboard && self.menu == Menu::None
-                    && self.keys.active(w).is_some_and(|b| matches!(b.name(),
-                        "welcome-action" | "rec-settings" | "weekly-link" | "weekday" | "today" | "prev-month" | "next-month" | "goal" | "tracking"));
+                    && (self.editing_goal && self.goal_inputs.iter().any(|input|input.focus_handle(cx).is_focused(w))
+                        || self.keys.active(w).is_some_and(|b| matches!(b.name(),
+                            "welcome-action" | "rec-settings" | "weekly-link" | "weekday" | "today" | "prev-month" | "next-month" | "goal" | "tracking")));
                 let library_dialog = matches!(self.browser.route, Route::Folder(_)) && matches!((self.menu, id),
                     (Menu::FolderContext(..) | Menu::Context(_), Some(ElementId::NamedInteger(key, 101_004))) |
                     (Menu::AddTo(..), Some(ElementId::NamedInteger(key, 1))) if key == "option");
@@ -681,6 +700,12 @@ impl Desk {
                 "context-location" | "context-location-over" => self.control_center(Area::Options, ("option", 1usize)),
                 "context-name" | "context-name-over" => self.control_center(Area::Options, ("option", 101_001usize)),
                 "detail-metadata" => self.control_center(Area::Options, ("option", 4usize)),
+                "context-read" => self.control_center(Area::Options, ("option", 10usize)),
+                "context-reset" => self.control_center(Area::Options, ("option", 11usize)),
+                "context-rating" => self.control_center(Area::Options, ("option", 14usize)),
+                "context-undo" => self.control_center(Area::Options, ("option", 101_002usize)),
+                "context-refresh" => self.control_center(Area::Options, ("option", 101_006usize)),
+                "context-series" => self.control_center(Area::Options, ("option", 101_005usize)),
                 "context-move" => self.control_center(Area::Options, ("option", 101_004usize)),
                 "context-trash" | "context-trash-over" => self.control_center(Area::Options, ("option", 101_003usize)),
                 "context-unpin" => self.control_center(Area::Options, ("option", 1usize)),
@@ -726,7 +751,7 @@ impl Desk {
                 _=>panic!("unknown workspace target"),
             };
             let click=(target.starts_with("sidebar-") || target == "toolbar-shortcuts" || target.starts_with("tool-") || target.starts_with("meta-") || target.starts_with("org-") || matches!(target,"symbol-first"|"symbol-quote"|"symbol-help"|"txt-quote-first"|"txt-quote-last"|"work-check"|"work-remove"|"work-clear"|"archive-skipped"|"archive-info"|"rename-pattern"|"rename-keep"|"archive-start"|"archive-all"|"archive-custom"|"page-name"|"page-name-padding"|"page-delete"|"page-next"|"file-rename"|"file-reload"|"file-other"|"file-next"|"file-opt"|"file-mark")) && !target.ends_with("-over") || matches!(target,"log-view"|"log-clear"|"tab-click"|"home"|"active-servers"|"version"|"release-version"|"release-second"|"commands"|"menu-dismiss"|"guide-padding"|"guide-clear"|"menu-close"|"menu-fourth"|"welcome"|"panel"|"rescan"|"lang"|"filters"|"group"|"sort"|"scope"|"target"|"more"|"layouts"|"initial"|"toggle-format"|"filter-reset"|"filter-results"
-                |"path-favorite"|"context-location"|"context-name"|"context-move"|"detail-metadata"|"context-trash"|"context-unpin"|"view-table"|"cbz-save"|"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"path"|"section-first"|"detail-toggle"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
+                |"path-favorite"|"context-location"|"context-name"|"context-read"|"context-reset"|"context-undo"|"context-refresh"|"context-rating"|"context-series"|"context-move"|"detail-metadata"|"context-trash"|"context-unpin"|"view-table"|"cbz-save"|"letter-first"|"toggle-side"|"select-all"|"first-item"|"last-item"|"item-scale"|"context-add"|"path"|"section-first"|"detail-toggle"|"detail-edge"|"detail-writer"|"detail-author"|"detail-second"|"detail-more"|"detail-rating"|"detail-clear"|"detail-actions"
                 |"selection-actions"|"list-open"|"list-edit"|"list-remove"|"collection-manage"|"collection-rename"|"collection-trash"|"undo-delete"|"undo-edit"|"collection-label"|"collection-field"|"collection-padding"|"batch-cover"|"batch-rename"|"batch-metadata"|"batch-move"
                 |"clear-field"|"book-magnifier"|"writer-list"|"writer-grid"|"writer-avatar"|"writer-edit"|"rec-settings"|"daily-library"|"daily-all"
                 | "preview-image" | "preview-first-prev" | "preview-next" | "preview-backdrop"
@@ -922,6 +947,33 @@ impl Desk {
             self.daily.exercise_genres(op, w, cx);
             return None;
         }
+        if matches!(op, "name-fit" | "name-narrow" | "name-widen" | "name-scroll-down" | "name-scroll-right") {
+            assert_eq!(self.menu, Menu::Rename);
+            let list = self.files.rename_scroll().bounds();
+            let table = self.files.rename_columns().bounds();
+            let grip = point(list.left() + px(self.files.rename_first_width() - 4.), list.top() - px(self.rename_preview_header() / 2.));
+            let (position, end) = match op {
+                "name-scroll-down" => (point(table.right() + px(5.), table.top() + px(8.)), point(table.right() + px(5.), table.bottom())),
+                "name-scroll-right" => (point(table.left() + px(8.), table.bottom() + px(5.)), point(table.right(), table.bottom() + px(5.))),
+                "name-narrow" => (grip, point(list.left() + px(10.), grip.y)),
+                "name-widen" => (grip, point(list.left() + px(810.), grip.y)),
+                _ => (grip, grip),
+            };
+            let click_count = if op == "name-fit" { 2 } else { 1 };
+            let moving = !matches!(op, "name-fit" | "name-narrow");
+            w.on_next_frame(move |w, cx| {
+                let button = MouseButton::Left;
+                w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+                w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { position, button, click_count, ..Default::default() }), cx);
+                if moving {
+                    w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
+                        position: end, pressed_button: Some(button), ..Default::default()
+                    }), cx);
+                }
+                w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { position: end, button, click_count, ..Default::default() }), cx);
+            });
+            return None;
+        }
         if matches!(op, "goal-press" | "goal-back" | "goal-release" | "name-step-press" | "name-step-back" | "name-step-release") {
             let rect = if op.starts_with("goal-") {
                 assert!(self.editing_goal && self.menu == Menu::None);
@@ -1006,6 +1058,11 @@ impl Desk {
 
         if let Some(action) = op.strip_prefix("rating-") {
             assert!(matches!(self.menu, Menu::Rating(_)));
+            if action == "drag" {
+                let bounds = self.keys.scroll.bounds();
+                Self::exercise_thumb_drag(bounds, bounds.right() - px(5.), true, w);
+                return None;
+            }
             if action == "reduced" {
                 cx.set_global(settings::Motion::Reduced);
                 cx.notify();
@@ -1262,27 +1319,39 @@ impl Desk {
             });
             return None;
         }
-        if matches!(op, "letter-drag" | "author-drag") {
-            let (bounds, x) = if op == "author-drag" {
+        if matches!(op, "letter-drag" | "author-drag" | "queries-drag" | "path-drag" | "move-preview-drag") {
+            let (bounds, x) = if op == "queries-drag" {
+                assert!(self.query_history_open());
+                let bounds = self.query_scroll().bounds();
+                (bounds, bounds.right() - px(5.))
+            } else if op == "path-drag" {
+                assert_eq!(self.menu, Menu::Address);
+                let bounds = self.navigation.address.scroll.bounds();
+                (bounds, bounds.right() - px(5.))
+            } else if op == "move-preview-drag" {
+                assert_eq!(self.menu, Menu::MoveFiles);
+                let list = self.move_preview_scroll().unwrap().bounds();
+                let header = px(self.move_preview_header());
+                let bounds = Bounds::from_corners(list.origin - point(px(0.), header), list.bottom_right());
+                (bounds, bounds.right() + px(5.))
+            } else if op == "author-drag" {
                 let bounds = self.author_directory_scroll().bounds();
                 (bounds, bounds.right() + px(5.))
             } else {
                 let bounds = self.letters.bounds();
                 (bounds, bounds.center().x)
             };
-            let start = point(x, bounds.top() + px(10.));
-            let position = point(x, bounds.bottom() + px(8.));
-            w.on_next_frame(move |w, cx| {
-                w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
-                    position: start, button: MouseButton::Left, click_count: 1, ..Default::default()
-                }), cx);
-                w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
-                    position, pressed_button: Some(MouseButton::Left), ..Default::default()
-                }), cx);
-                w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
-                    position, button: MouseButton::Left, click_count: 1, ..Default::default()
-                }), cx);
-            });
+            Self::exercise_thumb_drag(bounds, x, !matches!(op, "letter-drag" | "author-drag"), w);
+            return None;
+        }
+        if matches!(op, "thumb-commands" | "thumb-results") {
+            let bounds = if op == "thumb-commands" {
+                assert_eq!(self.menu, Menu::Commands);
+                self.command_scroll().bounds()
+            } else {
+                self.result_scroll().bounds()
+            };
+            Self::exercise_thumb_drag(bounds, bounds.right() - px(5.), true, w);
             return None;
         }
         let sidebar = op.starts_with("resize-sidebar-");
@@ -1678,6 +1747,10 @@ impl Desk {
         controls["favoriteCount"] = self.lib.favorites.len().into();
         controls["noticeVisible"] = self.status.is_some().into();
         controls["queryPopup"] = self.query_history_open().into();
+        if self.query_history_open() {
+            let scroll = self.query_scroll();
+            controls["queryScroll"] = serde_json::json!([-f32::from(scroll.offset().y), f32::from(scroll.max_offset().y)]);
+        }
         controls["querySelected"] = self.query_field().read(cx).selected_all().into();
         controls["authorIndex"] = self.author_focus.index.into();
         controls["authorFocusVisible"] = (self.keys.focus_visible(&self.author_focus.directory, w)
@@ -1697,6 +1770,7 @@ impl Desk {
             } else if self.author_book_search.focus_handle(cx).is_focused(w) { "author-search".into() }
             else { serde_json::Value::Null };
         if matches!(self.menu, Menu::Rating(_)) {
+            controls["ratingScore"] = serde_json::json!(self.rating.score);
             controls["ratingHover"] = serde_json::json!(self.rating.hover);
             controls["ratingLimit"] = f32::from(self.keys.scroll.max_offset().y).into();
             controls["ratingPage"] = f32::from(page_step(self.keys.scroll.bounds().size.height)).into();
@@ -1743,6 +1817,7 @@ impl Desk {
             controls["collectionRoot"] = self.keys.dialog_focused(w).into();
             controls["collectionOutline"] = self.keys.dialog_focus_visible(w).into();
             controls["collectionNotice"] = self.picker.notice.is_some().into();
+            controls["membership"] = serde_json::json!(self.picker.notice);
             controls["collectionScroll"] = serde_json::json!([
                 f32::from(self.keys.inner.bounds().size.height), f32::from(self.keys.inner.max_offset().y),
                 -f32::from(self.keys.inner.offset().y), f32::from(self.keys.scroll.max_offset().y),
@@ -1805,6 +1880,7 @@ impl Desk {
                 "month": self.month, "year": self.year, "day": self.day,
                 "section": self.journal_focus.is_focused(w), "focused": self.calendar_focus.is_focused(w), "details": self.journal_details,
                 "goal": self.goals, "error": self.goal_error.is_some(), "edit": self.editing_goal,
+                "saveFailed": self.goal_error.as_deref() == Some(crate::dashboard::GOAL_SAVE_FAILED),
                 "steppingUp": self.number_repeat.as_ref().map(|(_, up, _)| *up),
                 "input": self.goal_inputs.iter().position(|field| field.focus_handle(cx).is_focused(w)),
                 "selected": self.goal_inputs.each_ref().map(|field| field.read(cx).selected_all()),
@@ -1896,8 +1972,15 @@ impl Desk {
                 .and_then(|e| e.book(&self.lib))
                 .and_then(|id| self.lib.recent.iter().position(|&book| book == id)),
         });
+        let rect = |r: Bounds<Pixels>| [r.left(),r.top() - crate::titlebar::height(w),r.size.width,r.size.height].map(f32::from);
+        if let Some(button) = self.keys.groups[Area::Toolbar as usize].entries.iter()
+            .find(|b| b.name() == "welcome-action").and_then(|b| b.bounds.get()) {
+            controls["welcome"] = serde_json::json!({
+                "button": rect(button),
+                "viewport": rect(self.home_scroll.bounds()),
+            });
+        }
         if self.menu.flyout() || self.menu.context_parent() {
-            let rect = |r: Bounds<Pixels>| [r.left(),r.top() - crate::titlebar::height(w),r.size.width,r.size.height].map(f32::from);
             controls["context"] = serde_json::json!({
                 "parent": self.keys.context_bounds.get().map(rect),
                 "anchor": self.keys.anchor().map(rect),
@@ -1953,6 +2036,17 @@ impl Desk {
             "buttons": self.keys.groups[Area::ShelfStatus as usize].entries.iter()
                 .filter(|b| b.present()).map(|b| b.name()).collect::<Vec<_>>(),
         });
+        let cover_button = current.filter(|b| matches!(b.name(), "rec-book" | "info-cover" | "meta-summary-cover" | "preview-api-image"))
+            .or_else(|| [Area::Parent, Area::Options].into_iter().find_map(|area|
+                self.keys.groups[area as usize].entries.iter().find(|b| matches!(b.name(), "info-cover" | "preview-api-image"))))
+            .or_else(|| self.keys.groups[Area::Toolbar as usize].entries.iter().find(|b| b.name() == "meta-summary-cover"))
+            .or_else(|| self.keys.groups[Area::Details as usize].entries.iter().find(|b| b.name() == "detail-pic"));
+        if let Some(bounds) = cover_button.and_then(|b| b.bounds.get()) {
+            controls["coverButton"] = serde_json::json!(rect(bounds));
+        }
+        if cover_button.is_some() || matches!(self.menu, Menu::Cover | Menu::MetaCover) {
+            controls["coverOrigin"] = serde_json::json!(self.preview.source_bounds().map(rect));
+        }
         controls["details"] = serde_json::json!({
             "open": self.detail,
             "side": self.right_detail,

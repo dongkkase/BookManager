@@ -102,8 +102,8 @@ impl Splash {
                 .child(crate::style::scroll::Area(div().id("startup-details").max_h(px(155.)).overflow_y_scroll()
                     .child(label(interface::tr(problem).to_owned(),13.,520.,c.muted).whitespace_normal())))
                 .child(label("저장 폴더와 쓰기 권한을 확인한 뒤 다시 시작하세요. 기존 DB 위에 빈 서재를 만들지 않습니다.",13.,550.,c.ink).whitespace_normal())
-                .child(row().child(grow()).child(click(outline(c).bg(rgb(c.accent)).h(px(36.)).px(px(20.))
-                    .child(label("종료",13.,660.,0xffffff)),"startup-exit",cx,|_,_,cx|cx.quit())));
+                .child(row().child(grow()).child(crate::style::primary_button(outline(c).h(px(36.)).px(px(20.))
+                    .child(label("종료",13.,660.,c.button)),"startup-exit",c,cx,|_,_,cx|cx.quit())));
         }
         let (detail, fraction) = self.progress.meter();
         let scale = fit(f32::from(viewport.width).into(), f32::from(viewport.height).into(), 1.) as f32;

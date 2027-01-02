@@ -230,7 +230,7 @@ impl Desk {
                             Err(error)=>{s.directories.errors.insert(job.id,Problem::Failed(error));}
                         }
                     }
-                    if job.files { s.reveal_previous_folder(job.id); }
+                    if job.files { s.finish_folder_listing(job.id, w, cx); }
                     s.start_directories(w,cx);
                 });
             }).detach();

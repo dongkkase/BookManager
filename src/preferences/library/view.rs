@@ -419,7 +419,7 @@ impl Desk {
             (3,Action::Clear,"중복 매칭 캐시 초기화","저장된 중복 파일 매칭 결과 캐시를 초기화합니다."),
         ] {
             let danger=command==Action::Clear;
-            let active=p.editing_folders() && (danger || !state.saved.is_empty());
+            let active=p.editing_folders() && !p.maintenance_busy() && (danger || !state.saved.is_empty());
             let mut item=if stack {col().items_start()}else{row()};
             item=item.w_full().flex_none().gap(px(16.)).when(danger,|n|n.mb(px(14.)))
                 .child(form::copy(details,c).when(!stack,|n|n.flex_1()));

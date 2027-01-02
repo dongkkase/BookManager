@@ -233,6 +233,7 @@ impl Desk {
             BarButton::Reading(_) | BarButton::Library(_) | BarButton::Folder(_)
             | BarButton::Archive("root-row" | "volume-row" | "file-row" | "page-row", _)
             | BarButton::ToolAction("art-file-row" | "opt-row", _)
+            | BarButton::Context(Menu::Rename, "name-columns", _)
             | BarButton::Preference("folder-entry", _) => &mut hover.row,
             _ => &mut hover.target,
         };

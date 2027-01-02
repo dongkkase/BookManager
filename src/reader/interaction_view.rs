@@ -163,15 +163,17 @@ impl Reader {
                 r.interaction_cmd(Cmd::Close,w,cx);
             }));
         let panel=div().relative().on_mouse_down(MouseButton::Left,|_,_,cx|cx.stop_propagation());
-        if let Some(url)=self.interaction.site.as_deref() {
+        if let Some(site) = self.interaction.site.as_ref() {
+            if site.native { return div(); }
+            let url = site.url.as_ref();
             let host=url::Url::parse(url).ok().and_then(|u|u.host_str().map(String::from)).unwrap_or_default();
             let cancel=tap(cx,"site-cancel",Action::Interact(Cmd::Close),center().h(px(34.)).px(px(16.))
                 .bg(rgb(chrome().soft)).rounded(px(7.)).child(label("취소",13.,600.,chrome().muted))).hover(|b|b.bg(rgb(chrome().tint)));
             let open=tap(cx,"site-open",Action::Interact(Cmd::Open),center().h(px(34.)).px(px(16.))
-                .bg(rgb(chrome().accent)).rounded(px(7.)).child(label("브라우저에서 열기",13.,600.,chrome().button))).hover(|b|b.bg(rgb(mix(chrome().accent,chrome().ink,0.14))));
+                .bg(rgb(chrome().accent)).rounded(px(7.)).child(label("열기",13.,600.,chrome().button))).hover(|b|b.bg(rgb(mix(chrome().accent,chrome().ink,0.14))));
             return backdrop.child(panel.w(px((self.viewport.w-32.).clamp(260.,460.))).p(px(22.)).bg(rgb(chrome().card))
                 .rounded(px(14.)).shadow(shadow(0x00000066,14.,40.)).flex().flex_col().gap(px(10.))
-                .child(label("외부 링크를 열까요?",17.,700.,chrome().ink))
+                .child(label("브라우저에서 외부 링크를 열까요?",17.,700.,chrome().ink))
                 .child(label(host,14.,650.,chrome().accent).truncate())
                 .child(label(url.to_owned(),12.,500.,chrome().muted).truncate())
                 .child(row().mt(px(9.)).justify_end().gap(px(8.)).child(cancel).child(open)));

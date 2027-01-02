@@ -231,7 +231,11 @@ impl Desk {
                     s.track_bar_hover(hover, *over);
                     if *over && s.navigation.cursor != Some(i) {
                         s.navigation.cursor = Some(i);
-                        crate::style::scroll::reveal_item(&s.navigation.address.scroll, i + 1, w, cx);
+                        // Rows moving under a stationary pointer must not interrupt a key or wheel scroll.
+                        let scroll = &s.navigation.address.scroll;
+                        if !crate::style::scroll::panel_moving(scroll, w, cx) {
+                            crate::style::scroll::reveal_item(scroll, i + 1, w, cx);
+                        }
                     }
                     cx.notify();
                 }))

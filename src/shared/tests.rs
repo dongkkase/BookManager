@@ -263,7 +263,7 @@ fn midnight_overlap_reset_epoch_and_stale_goal_are_handled_once() -> Result<()> 
         Ok(())
     })?;
     link.goal("2026-06", None, [6,75])?;
-    assert!(link.goal("2026-06", None, [8,240]).is_err());
+    assert!(link.goal("2026-06", None, [8,240]).unwrap_err().is::<GoalChanged>());
     let lib = link.load()?;
     assert_eq!(lib.activity.days["2026-06-11"],12.);
     assert_eq!(lib.activity.days["2026-06-12"],6.5);
@@ -289,8 +289,9 @@ fn exercise_catalog(link: &Shared, book: &Path) -> Result<()> {
     let change = |id, name, previous, remove| link.list(ListEdit {
         when: &now(), key:id, expected_name:previous, name, paths:&paths, include:true, remove,
     });
-    let key = change("local:1", Some("검사 전용 84"), None, false)?;
-    change(&key, Some("이름 변경 84"), Some("검사 전용 84"), false)?;
+    let (key, added) = change("local:1", Some("검사 전용 84"), None, false)?;
+    assert_eq!(added, 2);
+    assert_eq!(change(&key, Some("이름 변경 84"), Some("검사 전용 84"), false)?.1, 0);
     assert!(change(&key, None, Some("검사 전용 84"), true).is_err());
     change("wishlist", None, None, false)?;
     let lib = link.load()?;
@@ -453,6 +454,43 @@ fn missing_members_keep_exact_file_and_directory_types_across_reloads() -> Resul
     assert_eq!(lib.wanted,[lib.recent_file(&file).unwrap()]);
     update(file,false)?;
     assert_eq!(link.load()?.wishes(),0);
+    Ok(())
+}
+
+#[test]
+fn marking_unopened_disk_books_keeps_shelf_counts_and_updates_more_than_fifty_rows() -> Result<()> {
+    let fixture = sandbox(None)?;
+    let link = &fixture.link;
+    let directory = link.0.source.parent().unwrap().join("disk");
+    fs::create_dir(&directory)?;
+    let mut lib = link.load()?;
+    let registered = lib.registered().len();
+    let parent = lib.reference_folder(&directory).unwrap();
+    let mut files = Vec::new();
+    let mut ids = Vec::new();
+    for index in 0..52 {
+        let path = directory.join(format!("book-{index}.txt"));
+        fs::write(&path, "text")?;
+        let id = lib.unregistered_book(&path, Some(parent)).unwrap();
+        lib.folders[parent].direct.push(id);
+        ids.push(id);
+        files.push(path);
+    }
+    for (action, percent) in [(Update::Read, 100), (Update::Reset, 0)] {
+        link.update_reading(&files, action)?;
+        Snapshot::reload_progress(&mut lib)?;
+        assert!(ids.iter().all(|&id| lib.books[id].percent == percent));
+        assert_eq!(lib.recent.len(), 50);
+        assert!(lib.finished.is_empty() && lib.reading.is_empty());
+        assert_eq!(lib.registered().len(), registered);
+        assert_eq!(link.read()?.query_row("SELECT count(*) FROM reading_states WHERE retain_outside_library=1",
+            [], |r| r.get::<_, usize>(0))?, files.len());
+        assert!(file_key(&link.read()?, &files[0])?.is_none());
+    }
+    let missing = directory.join("lost.txt");
+    assert!(link.update_reading(&[files[0].clone(), missing], Update::Read).is_err());
+    Snapshot::reload_progress(&mut lib)?;
+    assert_eq!(lib.books[ids[0]].percent, 0);
     Ok(())
 }
 

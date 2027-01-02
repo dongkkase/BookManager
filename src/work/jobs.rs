@@ -10,6 +10,17 @@ pub(super) use tags::{TagJob, TagProgress};
 #[cfg(feature="visual-checks")]
 mod probe;
 
+#[derive(Clone, Copy)]
+pub(crate) enum FileJob {
+    Named(&'static str),
+    LoadQueue(Tab),
+    SaveCovers(usize),
+}
+
+impl From<&'static str> for FileJob {
+    fn from(title: &'static str) -> Self { Self::Named(title) }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum WriterTask {
     Output,
@@ -95,6 +106,8 @@ pub(crate) struct Progress {
 }
 
 impl Progress {
+    pub(crate) const MOVE_COVERS: usize = rail::PICTURES;
+
     pub(crate) fn for_window(reduced:bool)->Self{
         Self{feed:(!reduced).then(Default::default),start:Some(Instant::now()),..Default::default()}
     }
@@ -192,11 +205,11 @@ impl Progress {
         state.movement = Some(LibraryMove { name: name.into(), count, copied: 0 });
     }
 
-    pub(crate) fn move_preview(&self, book: &Path, image: Option<art::Picture>) {
-        if let Some(feed) = &self.feed && !self.stopped() {
-            let image = image.and_then(art::slide_picture);
-            feed.lock().unwrap_or_else(|e| e.into_inner()).moving(book, image, self.elapsed());
-        }
+    pub(crate) fn move_preview(&self, book: &Path, image: Option<art::Picture>) -> bool {
+        let Some(feed) = &self.feed else { return false; };
+        if self.stopped() { return false; }
+        let image = image.and_then(art::slide_picture);
+        feed.lock().unwrap_or_else(|e| e.into_inner()).moving(book, image, self.elapsed())
     }
 
     pub(crate) fn cached_preview(&self, book: &Path, cached: Option<&Path>) {
@@ -336,16 +349,19 @@ impl Desk {
         });
     }
 
-    pub(crate) fn run_job<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,
+    pub(crate) fn run_job<T:Send+'static>(&mut self,task:impl Into<FileJob>,w:&mut Window,cx:&mut Context<Self>,
         operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
-        self.start_job(view::Kind::Files(title),w,cx,true,operation,done);
+        let task = task.into();
+        // Cover writes can only stop between files. Queue analysis stays cancellable.
+        let cancellable = !matches!(task, FileJob::SaveCovers(0 | 1));
+        self.start_job(view::Kind::Files(task),w,cx,cancellable,operation,done);
     }
 
     pub(in crate::work) fn run_atomic<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,
         operation:impl FnOnce()->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
-        self.start_job(view::Kind::Files(title),w,cx,false,move |_|operation(),done);
+        self.start_job(view::Kind::Files(title.into()),w,cx,false,move |_|operation(),done);
     }
 
     pub(crate) fn run_update_job<T: Send + 'static>(&mut self, version: String, w: &mut Window, cx: &mut Context<Self>,
@@ -389,7 +405,7 @@ impl Desk {
         operation: impl FnOnce(Progress) -> anyhow::Result<T> + Send + 'static,
         done: impl FnOnce(&mut Desk, anyhow::Result<T>, bool, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        self.drive_job(view::Kind::Files(title), w, cx, true, Self::worker(operation), done);
+        self.drive_job(view::Kind::Files(title.into()), w, cx, true, Self::worker(operation), done);
     }
 
     fn on_success<T>(done: impl FnOnce(&mut Desk, T, &mut Window, &mut Context<Self>))
@@ -505,10 +521,33 @@ mod tests {
         archive.finish()?;
         for tab in [Tab::Organizer, Tab::Renamer, Tab::Metadata, Tab::Tools] {
             let signal = Progress::for_window(false);
-            let batch = intake::collect(tab, vec![path.clone()], Default::default(), signal.clone(), 1)?;
+            let batch = intake::collect(tab, vec![path.clone()], Default::default(), signal.clone(), 1, None)?;
             assert_eq!(batch.items.len(), 1);
             let mut rail = signal.feed.as_ref().unwrap().lock().unwrap();
             assert!(rail.visible(std::time::Duration::from_secs(5)).1.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn catalog_lookup_counts_each_input_once_across_chunks_and_rejected_files() -> anyhow::Result<()> {
+        use crate::work::{Tab, intake};
+        let dir = tempfile::tempdir()?;
+        let base = dir.path().canonicalize()?;
+        let paths = ["01.txt", "손상.cbz", "03.txt", "04.txt", "05.txt"].map(|name| base.join(name));
+        for (i, path) in paths.iter().enumerate() {
+            std::fs::write(path, format!("원고 {i}"))?;
+        }
+        for tab in [Tab::Metadata, Tab::Tools] {
+            let signal = Progress::default();
+            let batch = intake::collect(tab, paths.to_vec(), Default::default(), signal.clone(), 2, None)?;
+            assert_eq!(batch.items.len(), 4);
+            assert!(batch.items.iter().all(|source| source.meta.is_some()));
+            assert_eq!(batch.omitted.len(), 1);
+            assert_eq!(batch.omitted[0].0, paths[1]);
+            let end = signal.snapshot();
+            assert_eq!((end.done, end.total, end.current.as_str()), (5, 5, "05.txt"));
+            assert!(end.finishing);
         }
         Ok(())
     }

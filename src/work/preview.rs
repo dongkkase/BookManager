@@ -15,8 +15,9 @@ pub(super) struct Preview {
     shadow: Option<Picture>,
     shared_cover: bool,
     pub loading:bool,
-    #[cfg(feature = "visual-checks")]
     pub rendered_size: std::rc::Rc<std::cell::Cell<[f32; 2]>>,
+    #[cfg(feature = "visual-checks")]
+    pub filtered: std::cell::Cell<bool>,
     task:Option<Task<()>>,
     signal:Progress,
     reading: Arc<std::sync::Mutex<()>>,
@@ -57,13 +58,22 @@ fn shadow_mask(raster: &image::RgbaImage) -> Option<image::RgbaImage> {
     }))
 }
 
-impl Preview {
-    pub(super) fn picture(&self) -> Option<impl IntoElement + use<>> {
-        let image = self.image.clone()?;
-        let mask = self.shadow.clone();
+impl Desk {
+    pub(super) fn archive_picture(&self, slot: usize) -> Option<impl IntoElement + use<>> {
+        let preview = self.archive_preview(slot);
+        let source = preview.image.as_ref()?;
+        // The cover and first page can share a decode, but their captions
+        // and available heights differ. Fit each slot to its own pixel size.
+        let view = &self.work.previews[slot];
+        let [width, height] = view.rendered_size.get();
+        let image = self.thumbnails.fit(source.clone(), width, height, true);
+        let natural = source.size(0);
+        let mask = preview.shadow.clone();
+        #[cfg(feature = "visual-checks")]
+        view.filtered.set(image.id != source.id);
         Some(canvas(|_, _, _| (), move |bounds, _, w, _| {
             if bounds.is_empty() { return; }
-            let fit = ObjectFit::Contain.get_bounds(bounds, image.size(0));
+            let fit = ObjectFit::Contain.get_bounds(bounds, natural);
             let corners = Corners::all(px(3.));
             if let Some(mask) = mask {
                 let padding = fit.size.width.max(fit.size.height) * (PAD as f32 / 180.);

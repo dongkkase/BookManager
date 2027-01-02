@@ -6,6 +6,17 @@ mod panel;
 mod logs;
 mod connection;
 
+// Chromium number inputs snap to the nearest integer in the requested
+// direction. An out-of-range draft only moves back toward the valid range.
+fn stepped_port(raw: &str, up: bool) -> Option<u16> {
+    let Some(value) = raw.parse::<f64>().ok().filter(|n| n.is_finite()) else {
+        return Some(1024);
+    };
+    let next = if up { value.floor() + 1. } else { value.ceil() - 1. };
+    let next = next.clamp(1024., u16::MAX as f64);
+    ((up && next > value) || (!up && next < value)).then_some(next as u16)
+}
+
 #[derive(Clone, Copy)]
 enum Hover {
     Primary,
@@ -205,7 +216,7 @@ impl Service {
             if self.disabled(i) {continue;}
             let raw=self.fields[i].read(cx).content.clone();
             if all || !self.fields[i].focus_handle(cx).is_focused(w) {
-                let port=kind.port(&raw);
+                let port=if raw.is_empty() {1024} else {kind.port(&raw)};
                 self.draft.ports[i]=port;
                 self.set(i,&port.to_string(),w,cx);
             } else if let Ok(port)=raw.parse::<u16>() && port>=1024 {
@@ -507,6 +518,11 @@ impl Desk {
                 "overflow":f32::from(m.lines.max_offset_for_scrollbar().y) },
             "caretAtStart":self.service_input(w, cx).is_some_and(|f| f.read(cx).selection_offsets() == [0, 0]),
             "port":m.focus.filter(|&i| i < 3).map(|i| m.draft.ports[i]),
+            "portEntry":m.focus.filter(|&i|i < 3 || i == 6).and_then(|_|self.service_input(w, cx)).map(|entry|{
+                let field=entry.read(cx);
+                serde_json::json!({"value":field.content.parse::<f64>().ok(),"selected":field.selected_all(),
+                    "held":self.number_repeat.as_ref().is_some_and(|(id, _, _)|*id==entry.entity_id())})
+            }),
             "focus":m.focus,"help":m.help,"omitted":m.omitted,"error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe(w)})
     }
 
@@ -520,14 +536,15 @@ impl Desk {
                 assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
                 let mut parts = op[8..].split('-');
                 let event = parts.next().unwrap();
-                let position = match parts.next().unwrap() {
+                let target = parts.next().unwrap();
+                let position = match target {
                     "current" => self.toolbar_target(w).unwrap().1.center(),
                     "padding" => {
                         let field = self.service_input(w, cx).unwrap().read(cx).rendered_bounds().unwrap();
                         point(field.left() - px(6.), field.center().y)
                     }
                     direction @ ("plus" | "minus") => {
-                        assert!(self.work.share.focus.is_some_and(|i| i < 3));
+                        assert!(self.work.share.focus.is_some_and(|i| i < 3 || i == 6));
                         let field = self.service_input(w, cx).unwrap().read(cx).rendered_bounds().unwrap();
                         point(field.right() + px(9.), field.center().y + px(if direction == "plus" { -4. } else { 4. }))
                     }
@@ -535,7 +552,7 @@ impl Desk {
                         self.titlebar + px(f32::from(parts.next().unwrap().parse::<u16>().unwrap()))),
                 };
                 let m = &self.work.share;
-                if matches!(event, "down" | "drag" | "up") && !m.direct.reviewing() {
+                if matches!(event, "down" | "drag" | "up") && !matches!(target, "plus" | "minus") && !m.direct.reviewing() {
                     let log = m.lines.viewport_bounds();
                     assert!(!m.logs.is_empty() && position.x >= log.right() && position.x <= log.right() + px(10.));
                     assert!(position.y >= log.top() && position.y <= log.bottom());
@@ -600,6 +617,22 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn port_steps_follow_the_field_direction_and_preserve_out_of_range_drafts() {
+        for (value, down, up) in [
+            ("", Some(1024), Some(1024)),
+            ("50", None, Some(1024)),
+            ("1024", None, Some(1025)),
+            ("1234.5", Some(1234), Some(1235)),
+            ("19421", Some(19420), Some(19422)),
+            ("65535", Some(65534), None),
+            ("65540", Some(65535), None),
+        ] {
+            assert_eq!(super::stepped_port(value, false), down, "{value}");
+            assert_eq!(super::stepped_port(value, true), up, "{value}");
+        }
+    }
+
     #[test]
     fn clearing_requests_keeps_events_sent_after_the_click() {
         let (tx,rx)=crossbeam_channel::bounded(4);

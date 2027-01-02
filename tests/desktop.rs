@@ -732,6 +732,10 @@ fn rating_scrolls_long_titles_without_changing_the_score_on_buttons() {
     assert_eq!(controls["control"], "rating-value");
     assert_eq!(controls["scroll"], last);
     assert_eq!(key("home")["controls"]["scroll"], 0.);
+    let dragged = key("rating-drag");
+    assert_eq!(dragged["controls"]["scroll"], last);
+    assert_eq!(dragged["rating"], initial["rating"]);
+    assert_eq!(key("home")["controls"]["scroll"], 0.);
     let selected = key("down");
     assert_eq!(selected["rating"], 2);
     assert_eq!(selected["controls"]["scroll"], last);
@@ -1325,7 +1329,9 @@ fn recommendation_preview_wraps_through_missing_art_and_returns_to_the_active_co
     app.operation("");
     app.operation("organize-recommendations");
     app.operation("organize-daily-jacket-reduced");
-    assert_eq!(app.operation("organize-keys-focus-rec-book")["controls"]["control"], "rec-book");
+    let focused = app.operation("organize-keys-focus-rec-book");
+    assert_eq!(focused["controls"]["control"], "rec-book");
+    check_cover_origin(&focused);
     assert_eq!(app.operation("organize-enter")["poster"], json!([0, 3, 1]));
     for (key, index, art) in [("left", 2, 0), ("right", 0, 1), ("down", 1, 1), ("up", 0, 1)] {
         let state = app.operation(&format!("organize-keys-{key}"));
@@ -2232,6 +2238,46 @@ fn epub_audio_picker_keyboard_and_volume_stay_in_the_audio_panel() {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn epub_external_confirmation_defaults_to_cancel_and_restores_the_selected_link() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books_with(home.path(), |c| {
+        c.env("BM_WIDTH", "1280").env("BM_HEIGHT", "900");
+    });
+    let path = home.path().join("books/walk.epub");
+    let mut book = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, body) in [
+        ("mimetype", "application/epub+zip"),
+        ("META-INF/container.xml", r#"<container><rootfile full-path="book.opf"/></container>"#),
+        ("book.opf", r#"<package><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>"#),
+        ("a.xhtml", r#"<body><p><a href="https://example.org/one">참고 링크</a></p><p><a href="https://example.org/two">다음 링크</a></p></body>"#),
+    ] {
+        book.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        book.write_all(body.as_bytes()).unwrap();
+    }
+    book.finish().unwrap();
+    let mut app = launch();
+    for op in ["", "epub", "first", "reduce", "optimized", "viewer-toc", "viewer-focus-settings"] {
+        app.operation(op);
+    }
+    let mut key = |op: &str| app.operation(&format!("viewer-key-{op}"));
+    assert_eq!(key("tab")["activeControl"], "epub-site");
+    assert_eq!(key("enter")["activeControl"], "site-cancel");
+    let cancelled = key("enter");
+    assert_eq!(cancelled["activeControl"], "epub-site");
+    assert_eq!(cancelled["controlIndex"], 0);
+    assert_eq!(key("tab")["controlIndex"], 1);
+    assert_eq!(key("enter")["activeControl"], "site-cancel");
+    assert_eq!(key("shift-tab")["activeControl"], "site-open");
+    let dismissed = key("escape");
+    assert_eq!(dismissed["activeControl"], "epub-site");
+    assert_eq!(dismissed["controlIndex"], 1);
+    assert_eq!(dismissed["page"]["index"], 0);
+    assert_eq!(key("tab")["activeControl"], "page-input");
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn epub_links_follow_toolbar_and_illustrations_in_tab_order() {
     let home = tempfile::tempdir().unwrap();
     let launch = sample_books_with(home.path(), |c| {
@@ -2873,6 +2919,26 @@ fn reader_help_and_speech_menus_keep_a_keyboard_path_and_leave_the_book_in_place
     assert_eq!(app.operation("viewer-key-enter")["help"], 4);
     assert_eq!(app.operation("viewer-key-left")["help"], 3);
     assert_eq!(app.operation("viewer-key-escape")["activeControl"], "help");
+    app.operation("viewer-focus-speech");
+    app.operation("viewer-key-enter");
+    assert_eq!(app.operation("viewer-key-shift-tab")["activeControl"], "pin");
+    let pinned = app.operation("viewer-key-escape");
+    assert_eq!(pinned["activeControl"], "pin");
+    assert_eq!(pinned["speech"]["open"], false);
+    app.operation("viewer-focus-speech");
+    app.operation("viewer-key-enter");
+    for name in ["tts-play", "tts-next", "tts-rate", "tts-voices", "tts-auto", "tts-close",
+        "epub-link", "page-input", "scrubber", "collapse", "tray"] {
+        assert_eq!(app.operation("viewer-key-tab")["activeControl"], name);
+    }
+    let first = app.operation("viewer-key-escape");
+    assert_eq!(first["speech"]["open"], false);
+    assert_eq!(first["activeControl"], "tray");
+    assert_eq!(first["controlIndex"], 0);
+    let second = app.operation("viewer-key-tab");
+    assert_eq!(second["activeControl"], "tray");
+    assert_eq!(second["controlIndex"], 1);
+    assert_eq!(second["page"], initial["page"]);
     app.operation("viewer-focus-speech");
     let speech = app.operation("viewer-key-enter");
     assert_eq!(speech["speech"]["open"], true);
@@ -4487,6 +4553,10 @@ fn workspace_commands_keep_search_focus_and_return_to_the_toolbar() {
     assert!(top <= 2.);
     assert_scroll_frames(&first, bottom, top);
     run("scroll-reduced");
+    let dragged = run("thumb-commands");
+    assert!(dragged["work"]["commandY"].as_f64().unwrap() >= bottom);
+    assert_eq!(dragged["work"]["commandIndex"], 0);
+    run("home");
     let jump = run("end");
     assert_eq!(jump["work"]["commandY"], last["work"]["commandY"]);
     assert!(jump["work"]["scrollFrames"].as_array().unwrap().is_empty());
@@ -5267,12 +5337,45 @@ fn move_preview_scrolls_without_changing_the_target_or_moving_files() {
     assert_eq!(key("home")["controls"]["moveScroll"][0], 0.);
     assert_eq!(key("space")["controls"]["moveScroll"], *scroll);
     assert_eq!(key("shift-space")["controls"]["moveScroll"][0], 0.);
+    let dragged = key("move-preview-drag");
+    assert_eq!(dragged["controls"]["moveScroll"], end["controls"]["moveScroll"]);
+    assert_eq!(dragged["moves"], start["moves"]);
     assert_eq!(key("shift-tab")["controls"]["control"], "move-parent");
     assert_eq!(key("space")["moves"], json!([0, 0, 30]));
     assert_eq!(key("space")["moves"], start["moves"]);
     assert_eq!(key("escape")["controls"]["selection"], 30);
     assert_eq!(fs::read_dir(&books).unwrap().count(), 30);
     assert!(!books.join("books").exists());
+}
+
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn mixed_disk_selection_trashes_the_selection_but_renames_only_the_clicked_file() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books(home.path());
+    let root = home.path().join("books");
+    fs::create_dir(root.join("Incoming")).unwrap();
+    fs::write(root.join("Incoming/keep.txt"), "keep").unwrap();
+    let mut app = launch();
+    app.operation("");
+    app.operation("root");
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"));
+    assert_eq!(key("bar-select-all")["controls"]["selection"], 3);
+    for target in ["context-epub", "context-folder"] {
+        key(target);
+        assert_eq!(key("bar-context-trash")["deletion"], json!([3, 0, 0, 0]));
+        assert_eq!(key("escape")["controls"]["selection"], 3);
+    }
+    key("context-epub");
+    let rename = key("bar-context-name");
+    assert_eq!(rename["rename"], json!([1, 0, 0]));
+    assert_eq!(rename["controls"]["rename"]["value"], "walk.epub");
+    assert_eq!(rename["controls"]["rename"]["patterns"], false);
+    assert_eq!(key("escape")["controls"]["selection"], 3);
+    for name in ["coast.pdf", "walk.epub", "Incoming/keep.txt"] {
+        assert!(root.join(name).is_file());
+    }
 }
 
 #[cfg(feature = "visual-checks")]
@@ -5344,6 +5447,18 @@ fn rename_preview_is_one_tab_stop_and_scrolls_without_changing_the_rule() {
     assert_eq!(key("home")["controls"]["rename"]["scroll"][0], 0.);
     assert_eq!(key("tab")["controls"]["control"], "name-cancel");
     assert_eq!(key("shift-tab")["controls"]["control"], "name-preview");
+    let vertical = key("name-scroll-down")["controls"]["rename"]["scroll"].clone();
+    assert_eq!(vertical[0], vertical[1]);
+    assert_eq!(key("name-narrow")["controls"]["rename"]["widths"][0], 60.);
+    let fit = key("name-fit");
+    let auto = fit["controls"]["rename"]["widths"][0].as_f64().unwrap();
+    assert!(auto > 60. && auto <= 720.);
+    let wide = key("name-widen");
+    assert!(wide["controls"]["rename"]["widths"][0].as_f64().unwrap() > 720.);
+    assert!(wide["controls"]["rename"]["horizontal"][1].as_f64().unwrap() > 0.);
+    let horizontal = key("name-scroll-right")["controls"]["rename"]["horizontal"].clone();
+    assert_eq!(horizontal[0], horizontal[1]);
+    assert_eq!(wide["rename"], start["rename"]);
     assert_eq!(key("escape")["controls"]["selection"], 30);
     assert_eq!(fs::read_dir(&books).unwrap().count(), 30);
     for i in 0..28 {
@@ -6186,6 +6301,7 @@ fn folder_address_reopens_at_the_top_and_keeps_the_last_folder_on_reading_lists(
     app.operation("");
     app.operation("root");
     app.operation("organize-keys-scroll-full");
+    app.operation("organize-keys-bar-leave");
     let open = app.operation("organize-keys-ctrl-l")["controls"].clone();
     assert_eq!(open["pathText"], json!(books));
     let last = app.operation("organize-keys-up");
@@ -6198,12 +6314,24 @@ fn folder_address_reopens_at_the_top_and_keeps_the_last_folder_on_reading_lists(
     assert_eq!(back["pathSelected"], true);
     assert_eq!(back["pathScroll"], 0.);
     assert!(back["pathIndex"].is_null());
+    let dragged = key("path-drag");
+    // The thumb also exposes the 8px after the final row.
+    assert_eq!(dragged["pathScroll"], last["controls"]["pathScroll"].as_f64().unwrap() + 8.);
+    assert_eq!(dragged["pathText"], back["pathText"]);
+    key("escape");
+    key("tab");
+    assert_eq!(key("shift-tab")["pathScroll"], 0.);
     assert_eq!(key("bar-path-second")["pathIndex"], 1);
     assert_eq!(key("down")["pathIndex"], 2);
     let moved = key("bar-path-second-move");
     assert_eq!(moved["pathIndex"], 2);
     assert_eq!(moved["pathText"], open["pathText"]);
     assert_eq!(key("bar-path-fourth")["pathIndex"], 3);
+    assert_eq!(key("bar-path-second")["pathIndex"], 1);
+    assert_eq!(key("up")["pathIndex"], 0);
+    let wrapped = key("up");
+    assert_eq!(wrapped["pathScroll"], last["controls"]["pathScroll"]);
+    assert_eq!(wrapped["pathIndex"], 9);
     assert!(key("bar-leave")["pathIndex"].is_null());
     key("escape");
     key("tab");
@@ -6627,6 +6755,10 @@ fn keyboard_respects_catalog_commands_and_preserves_search_drafts() {
     let from_icon = run("bar-search-history");
     assert_eq!(from_icon["menu"], "queries");
     assert_eq!(from_icon["control"], "search-history");
+    let dragged = run("queries-drag");
+    assert_eq!(dragged["queryScroll"][0], dragged["queryScroll"][1]);
+    assert!(dragged["queryScroll"][0].as_f64().unwrap() > 0.);
+    assert_eq!(dragged["recents"], 20);
     assert_eq!(run("down")["control"], "option");
     assert_eq!(run("tab")["control"], "remove-search");
     assert_eq!(run("up")["search"], true);
@@ -7160,6 +7292,67 @@ fn cover_preview_distinguishes_the_image_and_arrows_from_the_backdrop() {
     assert_eq!(closed["controls"]["control"], "detail-pic");
     writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
     app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+fn check_cover_origin(view: &serde_json::Value) -> serde_json::Value {
+    let controls = &view["controls"];
+    let trigger = &controls["coverButton"];
+    assert!(trigger[2].as_f64().unwrap() > 0. && trigger[3].as_f64().unwrap() > 0.);
+    assert_eq!(controls["coverOrigin"], *trigger);
+    trigger.clone()
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn cover_preview_tracks_the_visible_thumbnail_in_both_detail_layouts() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books(home.path());
+    let mut app = launch();
+    app.operation("");
+    app.operation("root");
+    let mut key = |op: &str| app.operation(&format!("organize-keys-{op}"));
+    let check = |view: &serde_json::Value, side: bool| {
+        assert_eq!(view["controls"]["details"]["side"], side);
+        check_cover_origin(view)
+    };
+    key("book");
+    for side in [false, true] {
+        if side {
+            for op in ["focus-more", "enter", "down", "down", "enter"] { key(op); }
+        }
+        let trigger = check(&key("focus-detail-pic"), side);
+        let opened = key("enter");
+        assert_eq!(opened["poster"], json!([0, 2, 1]));
+        assert_eq!(check(&opened, side), trigger);
+        assert_eq!(check(&key("escape"), side), trigger);
+    }
+    let scrolled = key("detail-bottom");
+    assert!(scrolled["controls"]["details"]["scroll"].as_f64().unwrap() > 0.);
+    let before = check(&scrolled, true);
+    key("focus-detail-pic");
+    assert_eq!(check(&key("enter"), true), before);
+    let next = key("right");
+    assert_eq!(next["poster"], json!([1, 2, 1]));
+    let destination = check(&next, true);
+    assert_ne!(destination, before);
+    assert_eq!(check(&key("escape"), true), destination);
+
+    // A second thumbnail may be present behind the book information dialog.
+    assert_eq!(key("book-dialog")["controls"]["menu"], "book");
+    let book = key("tab");
+    assert_eq!(book["controls"]["control"], "info-cover");
+    let thumbnail = check_cover_origin(&book);
+    assert_ne!(thumbnail, destination);
+    let zoomed = key("enter");
+    assert_eq!(zoomed["poster"], json!([0, 1, 1]));
+    assert_eq!(check_cover_origin(&zoomed), thumbnail);
+    let returned = key("escape");
+    assert_eq!(returned["controls"]["control"], "info-cover");
+    assert_eq!(check_cover_origin(&returned), thumbnail);
+    assert_eq!(key("tab")["controls"]["control"], "info-read");
+    assert_eq!(check(&key("escape"), true), destination);
 }
 
 #[cfg(feature="visual-checks")]
@@ -9930,6 +10123,9 @@ fn result_dialog_copies_every_entry_and_rechecks_output_before_switching(){
     assert_eq!(page["scroll"][1], 40. + (height - 40.).max(height * 0.875).floor());
     assert_eq!(app.operation("organize-keys-shift-space")["work"]["log"]["scroll"][1], 40.);
     assert_eq!(app.operation("organize-keys-up")["work"]["log"]["scroll"][1], 0.);
+    let dragged = app.operation("organize-keys-thumb-results");
+    assert_eq!(dragged["work"]["log"]["bottom"], true);
+    assert_eq!(app.operation("organize-keys-home")["work"]["log"]["scroll"][1], 0.);
     assert_eq!(app.operation("organize-tab")["work"]["log"]["allSelected"], false);
     let button = app.operation("organize-keys-down")["work"]["log"].clone();
     assert_eq!(button["focus"], "Close");
@@ -10062,10 +10258,19 @@ fn work_lock_follows_real_phases_restores_focus_and_waits_for_the_worker(){
     let indexed = run("lock-indexed");
     assert!(indexed["fraction"].is_null());
     assert_eq!(indexed["footer"][0], "라이브러리 인덱싱 중... (처리: 40 / 대상: 234개)");
-    let indexed_cards = run("lock-card");
-    assert_eq!(indexed_cards["mode"], "Index");
-    assert_eq!(indexed_cards["count"], 1);
-    assert!(run("lock-wait")["count"].as_u64().is_some_and(|n| (1..=5).contains(&n)));
+    let complete=|check:&dyn Fn(&serde_json::Value)->bool,run:&mut dyn FnMut(&str)->serde_json::Value|{
+        let started=std::time::Instant::now();
+        loop{
+            let state=run("lock-wait");
+            if check(&state){break state;}
+            assert!(started.elapsed().as_secs()<10,"{state}");
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+    };
+    assert_eq!(run("lock-card")["mode"], "Index");
+    let first = complete(&|j| j["images"] == 1, &mut run);
+    assert_eq!(first["count"], 1);
+    assert_eq!(first["distinctImages"], 1);
     assert_eq!(run("tab")["focused"], false);
     assert_eq!(run("enter")["cancelled"], false);
     assert_eq!(run("space")["cancelled"], false);
@@ -10077,16 +10282,14 @@ fn work_lock_follows_real_phases_restores_focus_and_waits_for_the_worker(){
     assert_eq!(pending["count"],0);
     assert!(pending["fraction"].as_f64().is_some_and(|n|(n-0.15).abs()<0.001));
     run("lock-card");
-    let complete=|check:&dyn Fn(&serde_json::Value)->bool,run:&mut dyn FnMut(&str)->serde_json::Value|{
-        let started=std::time::Instant::now();
-        loop{
-            let state=run("lock-wait");
-            if check(&state){break;}
-            assert!(started.elapsed().as_secs()<10,"{state}");
-            std::thread::sleep(std::time::Duration::from_millis(80));
-        }
-    };
-    complete(&|j|j["images"]==5 && j["count"]==5 && j["frames"].as_u64().is_some_and(|f|f>1),&mut run);
+    let five = complete(&|j|j["images"]==5 && j["count"]==5 && j["frames"].as_u64().is_some_and(|f|f>1),&mut run);
+    assert_eq!(five["distinctImages"], 5);
+    let more = complete(&|j| {
+        assert_eq!(j["images"], 5, "a rejected cover displaced a visible one: {j}");
+        j["jackets"] != five["jackets"]
+    }, &mut run);
+    assert_eq!(more["distinctImages"], 5);
+    assert_eq!(&more["jackets"].as_array().unwrap()[..4], &five["jackets"].as_array().unwrap()[1..]);
     run("lock-broken");
     assert_eq!(run("tab")["focused"], false);
     assert_eq!(run("tab")["focused"],true);
@@ -10120,7 +10323,13 @@ fn work_lock_follows_real_phases_restores_focus_and_waits_for_the_worker(){
     assert_eq!(ordinary["mode"], "Files");
     assert_eq!(ordinary["count"], 0);
     run("lock-move-photos");
-    complete(&|j|j["images"]==2 && j["mode"]=="Move",&mut run);
+    let two = complete(&|j|j["images"]==2 && j["mode"]=="Move",&mut run);
+    assert_eq!(two["distinctImages"], 2);
+    let jackets = two["jackets"].as_array().unwrap();
+    assert_ne!(jackets[0], jackets[1]);
+    complete(&|j| j["images"] == 2 && j["jackets"] == serde_json::json!([jackets[1], jackets[0]]), &mut run);
+    let again = complete(&|j| j["images"] == 2 && j["jackets"] == two["jackets"], &mut run);
+    assert_eq!(again["distinctImages"], 2);
     run("release");
     for (task, label) in [("organizer", "처리 중"), ("renamer", "이름 변경 중")] {
         run(task);
@@ -10142,6 +10351,30 @@ fn work_lock_follows_real_phases_restores_focus_and_waits_for_the_worker(){
         let stopped = run(if task == "organizer" { "space" } else { "lock-click" });
         assert_eq!(stopped["cancelled"], true);
         assert_eq!(stopped["footer"][0], "중단 처리 중...");
+        run("release");
+    }
+    for (task, label) in [
+        ("load-archive", "목록을 불러오는 중입니다..."),
+        ("load-rename", "목록을 불러오는 중입니다..."),
+        ("load-metadata", "메타데이터 분석 중..."),
+        ("load-covers", "파일 확인 중 1/3"),
+        ("save-cover", "표지 저장 중…"),
+        ("save-covers", "표지 저장 중 1/3"),
+    ] {
+        run(task);
+        let state = run("lock-wait");
+        assert_eq!(state["footer"][0], label);
+        assert_eq!(state["mode"], "Files");
+        assert_eq!(state["count"], 0);
+        assert_eq!(state["focused"], task != "save-cover");
+        if task == "save-cover" {
+            assert_eq!(run("tab")["focused"], false);
+            assert_eq!(run("enter")["cancelled"], false);
+        } else {
+            let stopped = run("enter");
+            assert_eq!(stopped["cancelled"], true);
+            assert_eq!(stopped["footer"][0], if task == "save-covers" { "현재 파일 완료 후 중단합니다" } else { "중단 처리 중..." });
+        }
         run("release");
     }
     for (task, label) in [("tags-scan", "검사 중 · 1개 확인"), ("tags-remove", "제거 중 · 1 / 2"), ("tags-add", "추가 중 · 1 / 2")] {
@@ -10220,13 +10453,17 @@ fn exit_confirmation_stays_open_on_cancel_reentry_and_timeout_then_drains_before
         p.clone()
     };
     check("start","idle");
+    assert_eq!(check("restart","no")["restarting"],true);
+    assert_eq!(check("escape","idle")["restarting"],false);
     #[cfg(any(target_os="macos",windows))]
     {
         assert_eq!(check("tray","no")["cancelled"],false);
         check("escape","idle");
     }
     let ticket=check("cmd-w","no")["ticket"].clone();
-    assert_eq!(check("duplicate","no")["ticket"],ticket);
+    let repeated=check("duplicate","no");
+    assert_eq!(repeated["ticket"],ticket);
+    assert_eq!(repeated["restarting"],false);
     assert_eq!(check("enter","idle")["cancelled"],false);
     check("menu","no");
     check("tab","yes");
@@ -10890,6 +11127,40 @@ fn collection_parent_restores_the_filtered_shelf_but_the_sidebar_opens_a_fresh_l
     app.finished();
 }
 
+#[cfg(feature = "visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn collection_keeps_valid_entries_and_retries_only_the_missing_book() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books(home.path());
+    let books = home.path().join("books");
+    let mut app = launch();
+    app.operation("");
+    app.operation("organize-choose");
+    app.operation("organize-new");
+    app.operation("organize-enter");
+    let epub = books.join("walk.epub");
+    let parked = home.path().join("parked.epub");
+    fs::rename(&epub, &parked).unwrap();
+    let first = app.operation("organize-add");
+    assert_eq!(first["controls"]["membership"], "신규 1개 · 이미 등록 0개 · 실패 1개");
+    let mut add_again = || {
+        for _ in 0..12 {
+            if app.operation("organize-keys-tab")["controls"]["control"] == "add-members" {
+                return app.operation("organize-keys-enter");
+            }
+        }
+        panic!("collection add action was not focusable");
+    };
+    assert_eq!(add_again()["controls"]["membership"], "신규 0개 · 이미 등록 1개 · 실패 1개");
+    fs::rename(&parked, &epub).unwrap();
+    assert_eq!(add_again()["controls"]["membership"], "신규 1개 · 이미 등록 1개 · 실패 0개");
+    app.operation("organize-keys-escape");
+    assert_eq!(app.operation("organize-open")["count"], 2);
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
 #[test]
 #[ignore = "requires a desktop session"]
 fn native_collections_persist_across_restarts() {
@@ -11217,13 +11488,18 @@ fn metadata_queue_keeps_the_current_book_while_folding_and_zooming_the_cover() {
     let expanded = key("space");
     assert_eq!(expanded["work"]["metadata"]["rows"], 3);
     assert_eq!(expanded["work"]["metadata"]["checked"], 0);
-    assert_eq!(key("tab")["controls"]["control"], "meta-summary-cover");
+    let focused = key("tab");
+    assert_eq!(focused["controls"]["control"], "meta-summary-cover");
+    let origin = check_cover_origin(&focused);
     let zoomed = key("enter");
+    assert_eq!(zoomed["controls"]["coverOrigin"], origin);
     assert_eq!(zoomed["poster"], json!([0,1,1]));
     assert_eq!(zoomed["controls"]["coverFocus"], 0);
     assert_eq!(key("right")["poster"], json!([0,1,1]));
     assert_eq!(key("escape")["controls"]["control"], "meta-summary-cover");
-    assert_eq!(key("bar-meta-summary-cover")["poster"], json!([0,1,1]));
+    let clicked = key("bar-meta-summary-cover");
+    assert_eq!(clicked["poster"], json!([0,1,1]));
+    assert_eq!(clicked["controls"]["coverOrigin"], origin);
     assert_eq!(key("escape")["work"]["metadata"]["current"], 0);
     assert_eq!(key("bar-meta-next")["work"]["metadata"]["current"], 1);
     assert_eq!(key("bar-meta-summary-cover")["poster"], json!([0,1,1]));
@@ -11370,9 +11646,19 @@ fn metadata_results_restore_the_source_filters_and_cover_without_losing_the_hit(
     for step in ["", "root", "organize-keys-book", "organize-keys-shift-right", "organize-keys-bar-batch-metadata"] {
         app.operation(step);
     }
+    let mut source = None;
     let mut step = |key: &str| {
         let op = if key.starts_with("api-") { format!("organize-meta-{key}") } else { format!("organize-keys-{key}") };
         let state = app.operation(&op);
+        if key == "bar-meta-result-cover-over" {
+            source = Some(check_cover_origin(&state));
+        } else if let Some(bounds) = &source {
+            assert_eq!(&state["controls"]["coverOrigin"], bounds, "{key}");
+            if key == "escape" {
+                assert_eq!(check_cover_origin(&state), *bounds);
+                source = None;
+            }
+        }
         let metadata = &state["work"]["metadata"];
         (state["work"]["menu"].clone(), state["controls"]["control"].clone(), metadata["search"].clone(),
             metadata["queryFocused"].clone(), metadata["querySelected"].clone())
@@ -12324,6 +12610,11 @@ fn archive_preview_keeps_the_book_artwork_for_unreadable_pages_and_limits_tall_i
         assert_eq!(next["images"], json!([false, true]));
         assert_eq!(next["previewSizes"][0], first["previewSizes"][0]);
         assert_eq!(next["previewSizes"][1][1], first["previewSizes"][1][1]);
+        // A failed cover must not prevent the selected page from receiving
+        // its own filtered image after the asynchronous decode.
+        let settled = app.operation("organize-keys-end");
+        assert_eq!(settled["work"]["filteredPreviews"], json!([false, true]));
+        assert_eq!(settled["work"]["previewSizes"], next["previewSizes"]);
         writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
         app.finished();
     }
@@ -12484,6 +12775,7 @@ fn archive_tree_and_renamer_keep_inline_edits_and_menu_focus() {
     for key in ["delete", "escape", "space"] {
         let untouched = app.operation(&format!("organize-keys-{key}"));
         assert_eq!(untouched["work"]["queues"][1], json!([3,3,0,0]), "{key}");
+        assert_eq!(untouched["work"]["filteredPreviews"], json!([true, true]), "{key}");
     }
     let first_options = &start["work"]["renamer"]["confirmed"];
     for (target, field, next, position) in [("file-mark", "Check", "Optimize", 0), ("file-opt", "Optimize", "Strip", 1)] {

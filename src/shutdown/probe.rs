@@ -9,13 +9,16 @@ impl Desk {
         };
         serde_json::json!({"stage":stage,"busy":self.work_busy(),"reader":reader::active(),
             "handoffFailed":self.status.as_deref()==Some("교체 절차를 시작하지 못했습니다. 현재 앱을 유지합니다."),
-            "cancelled":self.exit.cancelled.load(Ordering::Acquire),"ticket":self.exit.serial})
+            "cancelled":self.exit.cancelled.load(Ordering::Acquire),"ticket":self.exit.serial,
+            "restarting":self.exit.restart})
     }
 
     pub(crate) fn exercise_exit(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>)->Option<Keystroke>{
         assert!(self.automated && cx.try_global::<crate::placement::Positions>().is_some());
         match op {
-            "start"|"commit"|"update"|"organizer"|"renamer"|"tags-preview"|"tags-scan"|"tags-remove"|"tags-add"=>{
+            "start"|"commit"|"update"|"organizer"|"renamer"|"tags-preview"|"tags-scan"|"tags-remove"|"tags-add"
+            | "load-archive" | "load-rename" | "load-metadata" | "load-covers" | "save-cover" | "save-covers" => {
+                use crate::work::{FileJob, Tab};
                 assert!(!self.work_busy());
                 self.exit.release=Arc::new(AtomicBool::new(false));
                 self.exit.cancelled=Arc::new(AtomicBool::new(false));
@@ -26,6 +29,15 @@ impl Desk {
                 let verifying = matches!(op, "tags-remove" | "tags-add");
                 let preview = op == "tags-preview";
                 let path = profile::root().join("books/CBZ/같은 시리즈 1권.cbz");
+                let task = match op {
+                    "load-archive" => Some(FileJob::LoadQueue(Tab::Organizer)),
+                    "load-rename" => Some(FileJob::LoadQueue(Tab::Renamer)),
+                    "load-metadata" => Some(FileJob::LoadQueue(Tab::Metadata)),
+                    "load-covers" => Some(FileJob::LoadQueue(Tab::Tools)),
+                    "save-cover" => Some(FileJob::SaveCovers(1)),
+                    "save-covers" => Some(FileJob::SaveCovers(3)),
+                    _ => None,
+                };
                 let archive = match op {
                     "organizer" => Some("압축 평탄화"),
                     "renamer" => Some("내부 파일명 변경"),
@@ -39,6 +51,9 @@ impl Desk {
                             progress.tag_file("CBZ 정보 검사", &path, 1, 2);
                             if verifying { progress.tag_stage("수정 결과 검증"); }
                         }
+                    } else if let Some(task) = task {
+                        let single = matches!(task, FileJob::SaveCovers(1));
+                        progress.mark("", "푸른 섬 02권.cbz", if single { 0 } else { 1 }, if single { 1 } else { 3 });
                     } else if archive.is_some() {
                         for i in 0..38 {
                             progress.archive_file("sample.cbz", i, 100, true);
@@ -58,11 +73,12 @@ impl Desk {
                 } else if op == "update" {
                     self.run_update_job("0.10.0".into(), w, cx, operation, |_, _, _, _| {});
                 } else {
-                    let title = archive.unwrap_or("라이브러리 갱신");
-                    self.run_job(title, w, cx, operation, |_, _, _, _| {});
+                    let job = task.unwrap_or_else(|| FileJob::Named(archive.unwrap_or("라이브러리 갱신")));
+                    self.run_job(job, w, cx, operation, |_, _, _, _| {});
                 }
             }
             "missing-worker"=>self.stage_missing_update_worker(),
+            "restart"=>self.request_restart(w,cx),
             "release"=>self.exit.release.store(true,Ordering::Release),
             "expire"=>{
                 assert!(matches!(self.exit.stage,Stage::Waiting(_)));

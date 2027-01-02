@@ -87,8 +87,7 @@ impl Desk {
         if !v.locked() {
             let save = item("프리셋 저장", Some("ToolFloppyDisk"), true, false);
             actions = if ready && v.can_save(cx) {
-                let save = click(save, "css-store", cx, |d, w, cx| d.store_sheet(false, w, cx))
-                    .hover(|n| n.opacity(0.9)).active(|n| n.opacity(0.78));
+                let save = crate::style::primary_button(save, "css-store", c, cx, |d, w, cx| d.store_sheet(false, w, cx));
                 actions.child(explain(save, shortcuts::hint(shortcuts::Command::Save, "프리셋 저장"), c))
             } else { actions.child(save.opacity(0.42)) };
         }

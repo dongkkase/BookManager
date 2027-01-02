@@ -103,7 +103,7 @@ fn organizer_numbers_the_expanded_batch_naturally_in_the_selected_language() -> 
     for (language, volume, chapter, third) in [(0, "01권", "01화", "03권"), (1, "v01", "c01", "v03"), (2, "01巻", "01話", "03巻")] {
         for paths in [inputs.to_vec(), vec![dir.clone()]] {
             crate::interface::with_language(language, || -> Result<()> {
-                let batch = crate::work::intake::collect(Tab::Organizer, paths, Default::default(), Progress::default(), 2)?;
+                let batch = crate::work::intake::collect(Tab::Organizer, paths, Default::default(), Progress::default(), 2, None)?;
                 let mut queue = Queue::default();
                 queue.receive(batch, true);
                 let mut view = layout::Layout::default();

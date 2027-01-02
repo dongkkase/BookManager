@@ -32,7 +32,7 @@ fn control(desk: &Desk, w: &Window, id: &'static str, (title, glyph): (&'static 
     // CSS applies opacity to the whole button. Blend each layer against
     // the dialog once so the fill cannot brighten the border or the glyph.
     let tone = |color| if enabled { color } else { mix(c.panel, color, 0.6) };
-    let color = tone(if primary { 0xffffff } else if id == "author-pick" { c.muted } else { c.ink });
+    let color = tone(if primary { c.button } else if id == "author-pick" { c.muted } else { c.ink });
     let face = Lettering::workspace(12., 400., color);
     let caption = face.shape(interface::tr(title), w);
     let line = shaped_height(&caption, w);
@@ -44,9 +44,9 @@ fn control(desk: &Desk, w: &Window, id: &'static str, (title, glyph): (&'static 
         .when(!glyph.is_empty(), |n| n.child(icon(glyph, glyph_size(14.), color)))
         .child(shaped_caption(caption, line));
     if !enabled { return node; }
-    let hover = if primary { mix(c.accent, 0, 0.15) } else { mix(c.card, c.accent, 0.09) };
     let amount = desk.bar_hover.amount(key);
-    let node = node.bg(rgb(mix(if primary { c.accent } else { c.card }, hover, amount)))
+    let fill = if primary { c.primary_fill(amount) } else { mix(c.card, c.accent, 0.09 * amount) };
+    let node = node.bg(rgb(fill))
         .when(!primary, |n| n.border_color(rgb(mix(c.line, c.accent, amount))));
     div().flex_none().when(stretch, |n| n.w_full()).child(desk.bar_button(click(node, id, cx, run), key, cx))
 }

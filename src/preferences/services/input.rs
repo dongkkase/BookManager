@@ -33,7 +33,7 @@ impl Desk {
                 state.dialog=Some(Dialog::Guide(provider,0));
             }
             Action::Edit(i)=>state.fields[i].focus_handle(cx).focus(w,cx),
-            Action::Clear=>if !self.prefs.clearing_search_cache && !self.ask_preference(Question::Search,w,cx) && let Some(state)=&mut self.prefs.search {
+            Action::Clear=>if !self.prefs.maintenance_busy() && !self.ask_preference(Question::Search,w,cx) && let Some(state)=&mut self.prefs.search {
                 state.dialog=Some(Dialog::Clear(false));
             },
         }
@@ -168,7 +168,7 @@ impl Desk {
 
     pub(in crate::preferences) fn clear_search_cache(&mut self,cx:&mut Context<Self>) {
         let p = &mut self.prefs;
-        if p.clearing_search_cache { return; }
+        if p.maintenance_busy() { return; }
         p.clearing_search_cache = true;
         p.maintenance_error = None;
         p.focus = Focus::Dialog;
@@ -184,11 +184,7 @@ impl Desk {
                     Ok(()) => s.search_cache_notice(cx),
                     Err(error) => {
                         let message = interface::translated!("API 캐시 초기화 실패: {}", format!("{error:#}"));
-                        if s.prefs.opened && s.prefs.revision == revision {
-                            s.prefs.maintenance_error = Some(message);
-                        } else {
-                            s.message(message, cx);
-                        }
+                        s.maintenance_notice(revision, message, cx);
                     }
                 }
             });

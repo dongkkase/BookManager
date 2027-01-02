@@ -264,11 +264,11 @@ impl Desk {
                 .child(label(interface::translated!("{}개",number(counts[i])),13.,650.,c.accent)));
         }
         let cancel=outline(c).h(px(35.)).child(label("취소",13.,610.,c.ink)).when(!apply,|n|n.border_color(rgb(c.accent)));
-        let yes=outline(c).h(px(35.)).bg(rgb(c.accent)).child(label("비우고 적용",13.,630.,0xffffff))
+        let yes=outline(c).h(px(35.)).child(label("비우고 적용",13.,630.,c.button))
             .when(apply,|n|n.border_2().border_color(rgb(c.ink)));
         let buttons=row().gap(px(8.)).child(grow())
             .child(button(cancel,"prefs-reset-cancel",c,cx,|s,_,_|s.prefs.confirm_reset=None))
-            .child(button(yes,"prefs-reset-apply",c,cx,Self::commit_preferences));
+            .child(crate::style::primary_button(yes,"prefs-reset-apply",c,cx,Self::commit_preferences));
         center().absolute().inset_0().occlude().child(crate::style::backdrop(c.scrim(), 5.)).child(body.child(buttons))
     }
 
@@ -344,7 +344,8 @@ impl Desk {
             let hover = if enabled { self.bar_hover.amount(target) } else { 0. };
             let font = Lettering::listing(12., 600., ink);
             center().min_w(px(if self.width <= 760. { 62. } else { 76. })).px(px(13.)).h(px(action_height))
-                .bg(rgb(mix(paper, c.hover, hover))).rounded(px(6.)).relative().flex_none()
+                .bg(rgb(if focus == Focus::Apply { c.primary_fill(hover) } else { mix(paper, c.hover, hover) }))
+                .rounded(px(6.)).relative().flex_none()
                 .child(shaped_caption(font.shape(interface::tr(caption), w), font.size))
                 .when(p.keyboard_nav && p.focus == focus, |n| n.child(visible_ring(c.accent, 11., 5.)))
         };
@@ -384,7 +385,8 @@ impl Desk {
         if p.guiding_library() && p.saving {
             return mask.child(div().absolute().inset_0().occlude());
         }
-        if let Some(yes)=p.speech.confirm {return mask.child(self.speech_question(yes,cx));}
+        if let Some(yes)=p.restart_choice {return mask.child(self.local_question(Question::Restart,yes,cx));}
+        if let Some(yes)=p.speech.confirm {return mask.child(self.local_question(Question::Install,yes,cx));}
         if let Some(modal)=self.service_dialog(w,cx) {return mask.child(modal);}
         if let Some(choice)=p.confirm_reset {return mask.child(self.reset_question(choice,cx));}
         mask.children(self.preference_choices(w, cx))

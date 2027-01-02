@@ -35,7 +35,7 @@ impl Desk {
         } else { head.child(action) };
         let size = (self.width * 0.2).clamp(152., 256.);
         let mut square = center().relative().size(px(size)).flex_none().border_1().border_color(rgb(c.line)).rounded(px(9.));
-        if let Some((qr, _)) = &d.qr {
+        if let Some((qr, _)) = &d.qr && !d.status_failed {
             square = square.bg(rgb(0xffffff)).child(img(qr.clone()).size(px(size - 14.)).object_fit(ObjectFit::Contain));
             if d.server.as_ref().is_some_and(|v| v.logo) {
                 square = square.child(center().absolute().size(px(size * 0.15)).rounded(px(3.)).flex_col().bg(rgb(0xffffff))
@@ -49,10 +49,10 @@ impl Desk {
             else { "연동을 켜면 기기 등록용 QR이 표시됩니다." };
         let pair = col().w_full().items_center().mt(px(25.)).mb(px(20.)).gap(px(16.)).child(square)
             .child(col().w_full().gap(px(4.)).px(px(12.)).items_center()
-                .when(d.base.is_some(), |n| n.child(hint(instruction, c).text_center()))
+                .when(d.base.is_some() && !d.status_failed, |n| n.child(hint(instruction, c).text_center()))
                 .child(hint("기기마다 처음 한 번만 등록하면 됩니다. QR은 연동을 켤 때 새로 만들어집니다.", c).text_center()));
         self.sharing_card().child(head).child(pair).child(div().flex_1()).child(self.direct_network(width, w, cx))
-            .when_some(d.error.clone(), |n, error| n.child(network_error(&error, width, c, w)))
+            .when_some(d.error.as_deref().or(d.status_failed.then_some(STATUS_FAILED)), |n, error| n.child(network_error(error, width, c, w)))
     }
 
     fn direct_network(&self, width: f32, w: &Window, cx: &Context<Self>) -> Div {
@@ -100,9 +100,9 @@ impl Desk {
         body = body.child(row().w_full().gap(px(12.)).py(px(13.)).border_t_1().border_color(rgb(c.line))
             .child(input_caption(port, 6, &d.fields[1], !locked, cx)).child(entry(1, px(interface::size(13.) * 7.))));
         if !active && d.port(cx).is_none() {
-            body = body.child(network_error("1024부터 65535까지의 포트를 입력하세요.", width, c, w));
+            body = body.child(network_error("포트 번호는 1024부터 65535 사이여야 합니다.", width, c, w));
         }
-        if active {
+        if active && !d.status_failed {
             let summary = center().w_full().gap(px(7.)).min_h(px(action_height()))
                 .border_1().border_color(rgb(c.line)).rounded(c.round(8.))
                 .child(icon("ShieldCheck", 16., c.muted)).child(label("IP와 포트로 기기 등록", 13., 600., c.ink));
@@ -127,6 +127,7 @@ impl Desk {
         let d = &self.work.share.direct;
         let mut group = self.sharing_card().w_full().gap(px(10.)).flex_none()
             .child(device_heading("등록된 기기", c, w));
+        if d.status_failed { return group.child(self.transfers_box(width, w, cx)); }
         if d.devices.is_empty() && d.base.is_some() {
             group = group.child(description("아직 등록된 기기가 없습니다. QR로 연결할 기기를 등록해 주세요.", width, 1.65, c, w));
         }
@@ -242,7 +243,7 @@ impl Desk {
         let devices = col().gap(px(gap)).when(compact, |n| n.w_full().flex_none())
             .when(!compact, |n| n.flex_1().min_w_0())
             .child(self.direct_devices(content, w, cx))
-            .child(self.direct_libraries(w, cx).when(compact, |n| n.flex_none()));
+            .when(!d.status_failed && d.base.is_some(), |n| n.child(self.direct_libraries(w, cx).when(compact, |n| n.flex_none())));
         let layout = layout.relative().flex_none().gap(px(gap)).child(details).child(devices)
             .when_some(d.attention.filter(|_| !d.busy && !d.running() && d.base.is_some()), |n, start| {
                 n.child(canvas(|_, _, _| (), move |bounds, _, w, cx| {

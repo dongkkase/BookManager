@@ -80,15 +80,18 @@ pub(super) fn prepare(db:&Connection,files:&[Entry],force:bool,optimize:bool,sta
                 let ms=r.get::<_,f64>(2)?;
                 target.path=r.get(0)?;
                 target.previous=r.get(3)?;
-                let has_custom=!r.get_ref(4)?.as_str()?.is_empty();
+                let custom = r.get_ref(4)?.as_str()?;
+                let has_custom = !custom.is_empty();
                 let changed=!entry.same(r.get::<_,f64>(1)? as u64,if ms>=1e11 {ms} else {ms*1000.});
                 target.want_cover=!has_custom && (force || changed || target.previous.is_empty()
                     || (optimize && !Path::new(&target.previous).is_file()));
-                if !force && !changed && (!optimize || (r.get::<_,bool>(5)? || r.get::<_,bool>(6)?)
-                    && (!target.want_cover || !art::native_cover_format(&extension(Path::new(&target.path)).to_ascii_uppercase()))) {
-                    stage.sample(target.index, entry);
-                    continue;
+                let skip = !force && !changed && (!optimize || (r.get::<_,bool>(5)? || r.get::<_,bool>(6)?)
+                    && (!target.want_cover || !art::native_cover_format(&extension(Path::new(&target.path)).to_ascii_uppercase())));
+                if skip || !target.want_cover {
+                    let cached = if has_custom { custom } else { &target.previous };
+                    stage.sample(target.index, entry, Some(cached));
                 }
+                if skip { continue; }
             }
             batch.push(target);
         }
@@ -104,7 +107,9 @@ pub(super) fn prepare(db:&Connection,files:&[Entry],force:bool,optimize:bool,sta
                     report.covers+=1;
                     Some(thumbs.stage(stage.link,bytes,&item.previous)?)
                 } else {None};
-                stage.progress.preview(Path::new(&item.path),value.cover);
+                if item.want_cover {
+                    stage.progress.preview(Path::new(&item.path), value.cover);
+                }
                 let has=value.fields.keys().any(|&k|matches!(k,"title"|"writer"|"genre"|"series"|"publisher"|"album"|"summary"|"rating"));
                 add.execute(params![item.path,e.modified,e.size,serde_json::to_string(&value.fields)?,cover,has,e.created])?;
                 report.processed+=1;

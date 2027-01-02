@@ -311,6 +311,10 @@ impl Desk {
                 self.scale_from_pointer(f32::from(e.position.x), start, span, cx);
                 cx.notify();
             }
+            Some(Drag::RenameWidth(slot, start, width)) => {
+                self.files.resize(slot, width + f32::from(e.position.x) - start);
+                cx.notify();
+            }
             Some(Drag::ColumnWidth(slot, start, width)) => {
                 self.resize_column(slot, width + f32::from(e.position.x) - start);
                 self.persist_layout();
